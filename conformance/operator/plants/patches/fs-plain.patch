@@ -1,9 +1,9 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -884,4 +884,5 @@
+@@ -1088,4 +1088,5 @@
          place: &|ready| place_now(ready).ok().map(|placed| placed.waiting),
      };
 +    let _ = (on.tools.scratch)();
-     let mut disks = lease_disks::Progress::default();
      let placed = loop {
+         let placed = place_now(disks.ready());

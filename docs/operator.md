@@ -8488,8 +8488,19 @@ case, and `<max>` the most GiB a disk can be, 512 on a Linux platform and 16384 
 #### `-End`: the end of a hold
 
 RFC 2119 keywords apply. These are D265 H5, H8, H13, H15 and H22, and D266 P4 and P5.
-In T01 the operator passes `Never` for every host. No disk is due by that command.
-The Rust caller supplies the end and the names to keep until T02 connects the lease reader.
+The operator reads the whole lease file under its lock, determines the end and names to keep,
+and releases that lock before calling AWS. A release in the same second as a new lease joins
+the same hold. No change MAY start before two seconds have passed and a fresh read confirms
+the end. An end that is done, not due or waiting for AWS exits 0. A doubt exits 1 with
+`Nothing was ended: ` and the reason. An unreadable lease file gives
+`Nothing was ended: the lease file could not be read whole.` before any call to AWS.
+
+The stop of `down -Unleased`, including the stop after a run, checks for an end. Plain
+`down` leaves the disks alone. The guard retries unfinished ends. A provisioning run checks
+the previous hold before starting the machine. It stops a running machine only to discard
+an older disk that was not kept. A kept source can be used at once, even during a save.
+A doubt leaves the disks in place for the new hold and is logged. Every kept disk MUST
+return before placement, even for a lease that names none.
 
 The caller MUST hold the host's `provision.lock` and establish the end from the whole
 lease file under its lock. A release supplies its own time. For expiry the operator MUST also
@@ -8602,7 +8613,9 @@ the platform fails with the message every command gives ([From the command
 line](#from-the-command-line)).
 **A dry run MUST take an existing lock and MUST NOT create one.** A busy or unreadable lock
 refuses the dry run. With no lock and no hold to end, the dry run reports no deletion.
-**Every other form but the list then takes the host's `provision.lock`**, one try, held to the command's
+A due end without an existing lock refuses the dry run. For `-End` a busy provisioning lock
+gives `Nothing was ended: the host's provisioning lock is busy or unreadable.`
+**Every other form but the list and `-End` then takes the host's `provision.lock`**, one try, held to the command's
 end, as [retire](#retire)'s step 3 takes it. A held one refuses with
 `agentspace: A provisioning run or deploy for '<host>' is already running; no disk was changed.`,
 before any AWS call.

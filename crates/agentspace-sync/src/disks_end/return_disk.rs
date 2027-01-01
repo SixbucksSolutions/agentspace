@@ -80,11 +80,7 @@ pub(crate) fn bring_back_for_run(
         if !disk.verified_tags || disk.new_name.is_some() || !sources.insert(&disk.id) {
             return Err(uncertain());
         }
-        let mut gib = i32::try_from(disk.gib).map_err(|_| uncertain())?;
-        for request in asked.iter().filter(|a| a.name == name) {
-            check_disk_gib(&disks.key.platform, request.gib).map_err(|_| uncertain())?;
-            gib = gib.max(request.gib);
-        }
+        let gib = i32::try_from(disk.gib).map_err(|_| uncertain())?;
         plan.push((Asked { name, gib }, None, Some(disk.id.as_str())));
     }
     for (name, rows) in &by_name {
@@ -104,7 +100,12 @@ pub(crate) fn bring_back_for_run(
             }
             gib = i32::try_from(disk.gib).map_err(|_| uncertain())?;
         }
-        for request in asked.iter().filter(|a| a.name == name) {
+        // A request cannot grow an existing disk before this lease
+        // has a slot and every copy it asks for has been checked.
+        for request in asked
+            .iter()
+            .filter(|a| existing.is_none() && a.name == name)
+        {
             check_disk_gib(&disks.key.platform, request.gib).map_err(|_| uncertain())?;
             gib = gib.max(request.gib);
         }

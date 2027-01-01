@@ -297,10 +297,10 @@ $defs = [ordered]@{
   su6 = @{
     File = 'crates/agentspace-operator/src/unleased.rs'
     Old = @'
-    stop_saying_first(parts, &host, first)?;
+    stop_saying_first(stopping, &host, first)?;
 '@
     New = @'
-    stop_saying_first(parts, &host, first)?;
+    stop_saying_first(stopping, &host, first)?;
     crate::commands::sign(parts, &host)?;
 '@
     Fault = 'The stop writes an alias and signs a certificate after it'

@@ -1007,7 +1007,12 @@ fn restore_kept(
     let asked: Vec<_> = leases
         .iter()
         .filter(|&r| {
+            // Combine a larger size with snapshot creation only if
+            // this lease needs no new slot or separate copy.
             r.state == "pending"
+                && r.disks
+                    .iter()
+                    .all(|d| d.from.is_none() && keep.contains(&d.name))
                 && r.driver.as_deref() == Some("ec2")
                 && agentspace_hosts::lease_on_host(r, on.key)
                 && (!plain_only || r.gpu.is_none())

@@ -746,6 +746,73 @@ fn an_end_new_since_the_run_began_leaves_the_new_lease_for_the_next_run() {
     }
 }
 
+#[test]
+fn a_grow_limit_on_existing_disk_cannot_hold_plain_lease() {
+    let on = LINUX;
+    let name = on.2[0];
+    let mut case = after_a_hold(on, &[]);
+    case.kept.as_mut().unwrap()["Snapshots"][0]["State"] = json!("pending");
+    case.ec2
+        .volumes
+        .borrow_mut()
+        .push(there(SECOND, name, 64).tagged("agentspace-platform", on.0));
+    let mut rows = case.leases();
+    let mut larger = lease(3, on, "pending", &[(name, 128)]);
+    larger.disks_end = true;
+    larger.created_at.clone_from(&rows[1].created_at);
+    let failure = crate::disks::ec2_stand_in::refusal("VolumeModificationRateExceeded");
+    case.ec2.answers.borrow_mut().push((
+        "ec2 modify-volume".to_string(),
+        Err(AwsError::Failed(failure)),
+    ));
+    case.run(FULL);
+    assert!(case.is_placed(2), "Plain lease alone failed control");
+    rows.push(larger);
+    case.write(rows);
+    case.run(FULL);
+    assert!(
+        case.operations
+            .borrow()
+            .iter()
+            .any(|s| s.starts_with("ec2 modify-volume"))
+    );
+    assert!(!case.is_placed(3));
+    assert!(
+        case.is_placed(2),
+        "Failed grow on a pending save blocked a plain lease"
+    );
+}
+
+#[test]
+fn a_rejected_fifth_disk_does_not_grow_the_kept_disk() {
+    let on = LINUX;
+    let name = on.2[0];
+    let mut case = after_a_hold(on, &[(name, 128), ("extra-disk", 32)]);
+    case.kept.as_mut().unwrap()["Snapshots"][0]["State"] = json!("pending");
+    for (idx, n) in [name, "second-src", "third-src", "fourth-src"]
+        .iter()
+        .enumerate()
+    {
+        let v = if idx == 0 {
+            SECOND.to_owned()
+        } else {
+            format!("vol-{:017x}", 100 + idx)
+        };
+        let mut existing = there(&v, n, 64).tagged("agentspace-platform", on.0);
+        existing = existing.at(["/dev/sdf", "/dev/sdg", "/dev/sdh", "/dev/sdi"][idx]);
+        case.ec2.volumes.borrow_mut().push(existing);
+    }
+    case.run(FULL);
+    assert!(
+        case.lease(2).state == "unsatisfiable",
+        "Request for fifth disk was not refused"
+    );
+    assert!(
+        case.volumes()[0].figures.0 == 64,
+        "An unsatisfiable lease grew the kept disk"
+    );
+}
+
 fn offer_copy(case: &Case, source: &str, project: &str, state: &str) {
     let answer = json!({"Snapshots": [{
         "SnapshotId": format!("snap-{}", "a".repeat(17)),
