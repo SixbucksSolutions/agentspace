@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/boot_disk/put.rs b/crates/agentspace-sync/src/boot_disk/put.rs
+--- a/crates/agentspace-sync/src/boot_disk/put.rs
++++ b/crates/agentspace-sync/src/boot_disk/put.rs
+@@ -211,7 +211,7 @@
+     let fresh = attached(host, m, m.root.as_ref().ok_or(UNKNOWN)?)?;
+     if fresh.machine.as_ref() != Some(&m.id)
+         || fresh.size != saved.size
+-        || inventory(host).map_err(|_| SNAP)?.as_slice() != std::slice::from_ref(saved)
++        || !inventory(host).map_err(|_| SNAP)?.contains(saved)
+         || !children(host, &saved.id).map_err(|_| UNKNOWN)?.is_empty()
+     {
+         return Err(SNAP);

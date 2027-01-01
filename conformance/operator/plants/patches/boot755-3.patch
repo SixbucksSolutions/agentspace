@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/boot_disk/put.rs b/crates/agentspace-sync/src/boot_disk/put.rs
+--- a/crates/agentspace-sync/src/boot_disk/put.rs
++++ b/crates/agentspace-sync/src/boot_disk/put.rs
+@@ -240,7 +240,7 @@
+             return Err(CHANGED);
+         }
+         if now.root.is_none() {
+-            if now.launch == m.launch {
++            if now.id == m.id {
+                 return Ok(());
+             }
+             let source = volume(host, &disk.id)

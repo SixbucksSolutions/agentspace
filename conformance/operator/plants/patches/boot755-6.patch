@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/boot_disk/restore.rs b/crates/agentspace-sync/src/boot_disk/restore.rs
+--- a/crates/agentspace-sync/src/boot_disk/restore.rs
++++ b/crates/agentspace-sync/src/boot_disk/restore.rs
+@@ -40,8 +40,7 @@
+     let machine = inspect(host)?;
+     if let Some(root) = &machine.root {
+         if root.status == "attached"
+-            && (root.delete_on_termination
+-                || volume(host, &root.id)?.is_some_and(|disk| disk.machine.is_none()))
++            && root.delete_on_termination
+         {
+             return Ok(Back::WasThere);
+         }
