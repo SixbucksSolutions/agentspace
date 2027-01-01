@@ -5,6 +5,8 @@
 //! no lease is live and that every due data disk end has been settled.
 //! Only AWS identifies the disk and its snapshot. The local observation
 //! starts the delay and records progress. It never selects a resource.
+//! Only agentspace MAY change these volumes between passes because EC2
+//! inventory cannot reveal an offline write on another machine.
 
 mod stack;
 pub use stack::instance_id;
