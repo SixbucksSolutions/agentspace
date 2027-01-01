@@ -180,11 +180,16 @@ try {
       'echo {}',
       'exit /b 0',
       ':describe',
+      'if "%~1"=="" exit /b 1',
+      'if /i "%~1"=="--instance-ids" goto instance',
+      'shift',
+      'goto describe',
+      ':instance',
       'if exist "%D%started.flag" goto running',
-      'echo {"Reservations":[{"Instances":[{"State":{"Name":"stopped"},"LaunchTime":"2020-01-01T00:00:00+00:00"}]}]}',
+      $script:BootInstance.Replace('STATE', 'stopped'),
       'exit /b 0',
       ':running',
-      'echo {"Reservations":[{"Instances":[{"State":{"Name":"running"},"LaunchTime":"2020-01-01T00:00:00+00:00"}]}]}',
+      $script:BootInstance.Replace('STATE', 'running'),
       'exit /b 0')
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $dir 'ssh-standin.ps1')), $nestedSshScript)
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $dir 'ssh-proxy-path.txt')), $proxyProgram)

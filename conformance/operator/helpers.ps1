@@ -180,7 +180,7 @@ function Get-ArgumentCodePoint {
 $script:BootLookups = @'
 if ($kind -ceq 'aws') {
   $one = $a -ccontains '--no-paginate'
-  $snapshots = $a[1] -ceq 'describe-snapshots' -and ($a -clike 'Name=tag:agentspace-boot,Values=*')
+  $snapshots = $one -and $a[1] -ceq 'describe-snapshots' -and ($a -clike 'Name=tag:agentspace-boot,Values=*')
   if ($snapshots -or ($one -and $a[1] -cin 'describe-instances', 'describe-stacks')) {
     [IO.File]::AppendAllText((Join-Path $dir 'boot-reads.log'), ($a[1] + "`n"))
     if ($snapshots) { [Console]::WriteLine('{"Snapshots":[]}'); exit 0 }
@@ -202,3 +202,7 @@ if ($kind -ceq 'aws') {
   }
 }
 '@
+
+# The batch stand-ins ask for their instance by ID. The echo runs once
+# --instance-ids is the first argument left, so the second is the ID.
+$script:BootInstance = 'echo {"Reservations":[{"Instances":[{"InstanceId":"%~2","InstanceType":"m9g.xlarge","State":{"Name":"STATE"},"LaunchTime":"2020-01-01T00:00:00+00:00","Placement":{"AvailabilityZone":"us-east-2a"},"RootDeviceType":"ebs","RootDeviceName":"/dev/sda1","BlockDeviceMappings":[{"DeviceName":"/dev/sda1","Ebs":{"VolumeId":"vol-1234567890abcdef0","Status":"attached","DeleteOnTermination":true,"AttachTime":"2020-01-01T00:00:00Z"}}]}]}]}'

@@ -122,7 +122,12 @@ try {
       'if /i "%~1"=="ec2" if /i "%~2"=="describe-instances" goto describe',
       'exit /b 0',
       ':describe',
-      'echo {"Reservations":[{"Instances":[{"State":{"Name":"running"},"LaunchTime":"2020-01-01T00:00:00+00:00"}]}]}',
+      'if "%~1"=="" exit /b 1',
+      'if /i "%~1"=="--instance-ids" goto instance',
+      'shift',
+      'goto describe',
+      ':instance',
+      $script:BootInstance.Replace('STATE', 'running'),
       'exit /b 0')
     $sshPs1 = Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $h.Root 'standins\ssh-standin.ps1')
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path (Split-Path -Parent $sshPs1)) | Out-Null

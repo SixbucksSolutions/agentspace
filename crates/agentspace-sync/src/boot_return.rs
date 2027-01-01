@@ -13,7 +13,7 @@ use crate::{boot_disk, registry, step_failed};
 
 /// Each lookup names one machine or one stack. Require one complete answer
 /// and reject pagination in the same way as the boot disk engine.
-struct Lookup<'a>(&'a dyn Aws);
+pub(crate) struct Lookup<'a>(pub(crate) &'a dyn Aws);
 
 impl Aws for Lookup<'_> {
     fn call(&self, call: &Call<'_>) -> Result<Value, AwsError> {

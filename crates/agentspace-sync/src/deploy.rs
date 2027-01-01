@@ -542,6 +542,7 @@ fn check_boot_snapshots(
     region: &str,
     watch: Option<&RunWatch<'_>>,
 ) -> Result<(), Failure> {
+    let aws = &crate::boot_return::Lookup(aws);
     let failure = match crate::boot_disk::has_snapshot(aws, key, region) {
         Ok(false) => return Ok(()),
         Ok(true) => step_failed("agentspace: The host has a boot snapshot. No new stack was made."),

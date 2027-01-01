@@ -62,7 +62,7 @@ fn sync_makes_the_operators_key_certificate_and_alias_before_it_connects() {
             "The alias and the certificate MUST be written before the command's first program starts",
         );
 
-        // The folder holds the key pair and the certificate, and nothing else.
+        // The return adds only its observation and the lock beside the keys and certificate.
         let mut names: Vec<String> = fs::read_dir(rig.host_folder(PROJECT))
             .unwrap()
             .flatten()
@@ -72,7 +72,7 @@ fn sync_makes_the_operators_key_certificate_and_alias_before_it_connects() {
         rig.same_list(
             "The host's folder",
             &names,
-            &svec(&["id_ed25519", "id_ed25519-cert.pub", "id_ed25519.pub"]),
+            &svec(&["boot-disk.json", "id_ed25519", "id_ed25519-cert.pub", "id_ed25519.pub", "provision.lock"]),
         );
 
         // The certificate: a user certificate for that key, key ID, one principal, one hour.

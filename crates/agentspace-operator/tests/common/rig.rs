@@ -887,7 +887,18 @@ impl Rig {
 
     /// Whether the rig's home holds any sign of the operator's key, certificate or alias for a host.
     pub fn signed_anything(&self) -> bool {
-        self.state_dir().join("hosts").exists()
+        let hosts = self.state_dir().join("hosts");
+        // A return can leave only its lock and observation before signing.
+        let other = hosts.exists()
+            && fs::read_dir(hosts).unwrap().any(|host| {
+                fs::read_dir(host.unwrap().path()).unwrap().any(|entry| {
+                    !matches!(
+                        entry.unwrap().file_name().to_str(),
+                        Some("boot-disk.json" | "provision.lock")
+                    )
+                })
+            });
+        other
             || self.profile.join(".ssh").join("agentspace.d").exists()
             || self.profile.join(".ssh").join("config").exists()
     }

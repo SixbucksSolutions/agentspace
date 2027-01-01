@@ -61,6 +61,9 @@ $noInstanceId = "agentspace: Stack '$swStack' has no InstanceId output."
 # stdin. It writes its stdout before it exits, as the real CLI's progress lines are.
 $awsStandInScript = @'
 $dir = $PSScriptRoot
+$kind = 'aws'
+$a = @($args | ForEach-Object { [string]$_ })
+'@ + "`n" + $script:BootLookups + "`n" + @'
 $k = [string]$args[0] + '-' + [string]$args[1]
 [IO.File]::AppendAllText((Join-Path $dir 'aws-keys.log'), ($k + "`n"))
 $out = Join-Path $dir "ans\$k.out"

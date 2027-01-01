@@ -32,7 +32,7 @@ pub fn boot_lookup(
             Some(Err(format!("Stack with id {stack} does not exist")))
         }
         ("ec2", "describe-snapshots")
-            if value("--filters")?.starts_with("Name=tag:agentspace-boot,Values=") =>
+            if one && value("--filters")?.starts_with("Name=tag:agentspace-boot,Values=") =>
         {
             Some(Ok(r#"{"Snapshots":[]}"#.into()))
         }

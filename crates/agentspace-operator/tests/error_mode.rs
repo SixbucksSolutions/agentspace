@@ -160,11 +160,19 @@ fn aws_stand_in(home: &Home) -> PathBuf {
     );
     home.file(
         "bin/stack.json",
-        br#"{"Stacks":[{"StackStatus":"CREATE_COMPLETE","Outputs":[{"OutputKey":"InstanceId","OutputValue":"i-0123456789abcdef0"}]}]}"#,
+        br#"{"Stacks":[{"StackName":"agentspace-host-swimcoach","StackStatus":"CREATE_COMPLETE","Outputs":[{"OutputKey":"InstanceId","OutputValue":"i-1234567890abcdef0"}]}]}"#,
     );
     home.file(
         "bin/instance.json",
-        br#"{"Reservations":[{"Instances":[{"State":{"Name":"running"},"LaunchTime":"2020-01-01T00:00:00+00:00"}]}]}"#,
+        br#"{"Reservations":[{"Instances":[{
+            "InstanceId":"i-1234567890abcdef0", "Placement":{"AvailabilityZone":"us-east-2a"},
+            "State":{"Name":"running"},"LaunchTime":"2020-01-01T00:00:00+00:00",
+            "RootDeviceType":"ebs","RootDeviceName":"/dev/sda1",
+            "BlockDeviceMappings":[{"DeviceName":"/dev/sda1","Ebs":{
+                "VolumeId":"vol-1234567890abcdef0","Status":"attached",
+                "DeleteOnTermination":true,"AttachTime":"2020-01-01T00:00:00Z"
+            }}]
+        }]}]}"#,
     );
     home.file(
         "bin/aws.cmd",
@@ -424,7 +432,7 @@ fn up_with_an_ssh_that_is_not_a_program_warns_and_goes_on_at_once() {
     }
     // The push was due and reached its ssh: the host was ready first, and signed for.
     assert!(
-        outcome.stderr.contains("Ready: i-0123456789abcdef0"),
+        outcome.stderr.contains("Ready: i-1234567890abcdef0"),
         "The start-and-wait did not finish:\n{}",
         home.mask(&outcome.stderr)
     );
