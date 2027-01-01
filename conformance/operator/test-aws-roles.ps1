@@ -391,9 +391,9 @@ try {
       Add-ArUnchanged $p 'After them all' $before
     }
 
-    Invoke-ArCase "${line}: AR2 -Check is refused by name for each of the eighteen other commands, before or after the command, with exit 1 and nothing started (plant ar2-check-not-refused)" {
+    Invoke-ArCase "${line}: AR2 -Check is refused by name for each of the nineteen other commands, before or after the command, with exit 1 and nothing started (plant ar2-check-not-refused)" {
       param($p)
-      $others = 'deploy', 'up', 'sync', 'bootstrap', 'provision', 'ca', 'down', 'status', 'grow', 'guard', 'retire', 'github-token', 'region', 'network', 'shared', 'disk', 'desktop', 'tailscale-client'
+      $others = 'deploy', 'up', 'sync', 'bootstrap', 'provision', 'ca', 'down', 'status', 'grow', 'guard', 'retire', 'github-token', 'region', 'network', 'shared', 'disk', 'boot-disk', 'desktop', 'tailscale-client'
       $rows = @(foreach ($c in $others) { , @($c, @($c, '-Check')) }) + @(, @('status', @('-Check', 'status'))) + @(, @('down', @('down', '-cHeCk', '-Host', 'agentspace')))
       foreach ($row in $rows) {
         $label = $row[1] -join ' '
@@ -410,7 +410,7 @@ try {
       $others = @(
         @('-Host', 'agentspace'), @('-Platform', 'linux/amd64'), @('-All'), @('-GiB', '4'), @('-Alias', 'x'), @('-InstanceType', 'm8a.large'),
         @('-Unleased'), @('-Project', 'agentspace'), @('-Set', 'us-east-1'), @('-Region', 'us-east-1'), @('-Add', 'D'),
-        @('-Grow', 'D'), @('-DiscardWork'), @('-Join')
+        @('-Grow', 'D'), @('-DiscardWork'), @('-Join'), @('-PutAway'), @('-BringBack'), @('-DryRun')
       )
       foreach ($extra in $others) {
         foreach ($base in @(@('aws-roles'), @('aws-roles', '-Check'), @('aws-roles', '-Remove'))) {

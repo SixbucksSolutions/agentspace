@@ -7,10 +7,11 @@
 //! - [`parse`] reads a command line into [`Parsed`]: help ([`HelpLevel`]), a [`Request`] to run,
 //!   or the whole `agentspace: ` line of a usage error or an `-Alias` refusal.
 //! - [`help`] gives the help text of a [`HelpLevel`], byte for byte as operator.md gives it.
-//! - [`Command`] names the nineteen commands, `retire` from v0.12-T06 (D104), `github-token` from
+//! - [`Command`] names the twenty commands, `retire` from v0.12-T06 (D104), `github-token` from
 //!   v1.10 (D181 G4), `region` and `network` from v1.11 (D183 R4), `shared` from v1.19 (D244 B1), and `disk` (D206 E2),
 //!   `desktop` (D206 V4) and `tailscale-client` (D208 S11), from v1.15, a line of `disk`'s having a [`DiskAction`],
-//!   and `aws-roles` (D215 U1) last, from v1.16; [`Command::name`] is operator.md's spelling.
+//!   `aws-roles` (D215 U1) from v1.16 and `boot-disk` (D269 P3) from v1.26.
+//!   [`Command::name`] is operator.md's spelling.
 //! - [`Printer`] implements the pinned [`Say`] for a person's command and for caller mode, to any
 //!   writer, and prints a [`Failure`] with [`Printer::failure`].
 //! - [`context_from`] builds the pinned [`Context`] from an injectable variable lookup, or fails
@@ -47,6 +48,7 @@
 
 mod access;
 mod aws_roles;
+mod boot_disk;
 mod cache;
 mod cli;
 mod commands;
@@ -83,8 +85,8 @@ pub use agentspace_operator_api::{
 pub use agentspace_sync::LoggedStart;
 pub use cache::HostCache;
 pub use cli::{
-    Command, DEFAULT_GIB, DiskAction, HelpLevel, PLATFORMS, Parsed, Request, help, needs_host,
-    parse,
+    BootDiskAction, Command, DEFAULT_GIB, DiskAction, HelpLevel, PLATFORMS, Parsed, Request, help,
+    needs_host, parse,
 };
 pub use commands::{HostRef, Outcome, Parts, Reach, Report, dispatch, down, grow, status, up};
 #[doc(hidden)]
@@ -533,6 +535,8 @@ mod tests {
             } else if c == Command::Shared {
                 // It takes no host, and needs `-Region` (D244 B1).
                 vec![c.name(), "-Region", "us-east-1"]
+            } else if c == Command::BootDisk {
+                vec![c.name(), "-Host", "agentspace", "-PutAway"]
             } else if c == Command::Disk {
                 // It needs `-Host` and `-Platform windows/amd64` (D206 E2).
                 vec![

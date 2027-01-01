@@ -502,6 +502,7 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
         // `retire` finds its own record, and takes its own path when there is none (operator.md,
         // retire, step 2; D104). The command line gives it a `-Host` always.
         Command::Retire => return crate::retire::retire(parts, &named_key(request)?),
+        Command::BootDisk => return crate::boot_disk::run(parts, request),
         // From v1.15 (D206 V4, D208 S5): `desktop` reads its host's record itself, for its type.
         Command::Desktop => {
             return crate::desktop::desktop(parts, &named_key(request)?, request.join);
@@ -563,6 +564,7 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
         | Command::Provision
         | Command::Guard
         | Command::Retire
+        | Command::BootDisk
         | Command::GithubToken
         | Command::Region
         | Command::Network

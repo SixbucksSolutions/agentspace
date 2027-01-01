@@ -18,10 +18,10 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 /// The text every unknown-command and no-command message ends with.
-pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles.";
+pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, boot-disk, desktop, tailscale-client and aws-roles.";
 pub const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 pub const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
-pub const COMMANDS: [&str; 19] = [
+pub const COMMANDS: [&str; 20] = [
     "deploy",
     "up",
     "sync",
@@ -38,6 +38,7 @@ pub const COMMANDS: [&str; 19] = [
     "network",
     "shared",
     "disk",
+    "boot-disk",
     "desktop",
     "tailscale-client",
     "aws-roles",
@@ -92,6 +93,8 @@ pub fn command_args(command: &str) -> Vec<&str> {
     } else if command.eq_ignore_ascii_case("shared") {
         // From v1.19 (D244 B1): no host, and `-Region` is required.
         vec![command, "-Region", "us-east-1"]
+    } else if command.eq_ignore_ascii_case("boot-disk") {
+        vec![command, "-Host", "x", "-PutAway", "-DryRun"]
     } else if command.eq_ignore_ascii_case("disk") {
         // From v1.15 (D206 E2): `windows/amd64` alone, and with no action it lists.
         vec![command, "-Host", "x", "-Platform", "windows/amd64"]
@@ -607,6 +610,8 @@ pub fn assert_reaches_command<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], com
                 project.trim().to_lowercase()
             )
         }
+        // The dry run refuses a missing lock without making one or calling AWS.
+        "boot-disk" => "Nothing was changed: The provisioning lock is missing, busy or unreadable.".to_string(),
         // It finds the region's network in the laptop's files before any AWS call (D244 B1).
         "shared" => "agentspace: Region 'us-east-1' has no network; run 'agentspace-operator network -Region us-east-1' first.".to_string(),
         _ => format!(

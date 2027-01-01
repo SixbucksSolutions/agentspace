@@ -4,7 +4,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 **The reference for the operator: the laptop-side commands that manage agentspace's hosts
 (`deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`,
-`retire`, `github-token`, `region`, `network`, `shared`, `disk`, `desktop`, `tailscale-client`,
+`retire`, `github-token`, `region`, `network`, `shared`, `disk`, `boot-disk`, `desktop`, `tailscale-client`,
 `aws-roles`), the SSH ProxyCommand, and the localswim token push.** It is written so that the operator can be rebuilt
 without reading any of its code (D20, D34). It names every command, parameter, message, stream and
 exit code, which host each command and each connection reaches, the protocol of the token push,
@@ -120,7 +120,7 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
   [the set-up over two connections](#the-set-up-over-two-connections), [`sync`](#sync), [`bootstrap`](#bootstrap), [`provision`](#provision), [`ca`](#ca),
   [`down`](#down), [`status`](#status), [`grow`](#grow), [`guard`](#guard), [`retire`](#retire),
   [`github-token`](#github-token), [`region`](#region), [`network`](#network),
-  [`shared`](#shared), [`disk`](#disk),
+  [`shared`](#shared), [`disk`](#disk), [`boot-disk`](#boot-disk),
   [`desktop`](#desktop), [`tailscale-client`](#tailscale-client), [`aws-roles`](#aws-roles)
 - [Starting a host and waiting for it](#starting-a-host-and-waiting-for-it)
 - [The host's name in the EC2 console](#the-hosts-name-in-the-ec2-console)
@@ -179,6 +179,7 @@ operator region [-Set <region>] [-Quiet]
 operator network -Region <region> [-Quiet]
 operator shared -Region <region> [-Quiet]
 operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
+operator boot-disk -Host <host> [-Platform <os/arch>] -PutAway | -BringBack [-DryRun] [-Quiet]
 operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
 operator tailscale-client [-Remove] [-Quiet]
 operator aws-roles [-Check | [-Remove] [-Confirm agentspace-stacks]] [-Quiet]
@@ -196,14 +197,15 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, from v0.12-T06 `retire`
   (D104), from v1.10 `github-token` (D181 G4), from v1.11 `region` and `network` (D183 R4) and from
   v1.15 `disk` (D206 E2), `desktop` (D206 V4) and `tailscale-client` (D208 S11), and from
-  v1.16 `aws-roles` (D215 U1), and from v1.19 `shared` (D244 B1), whole: it is matched without regard to case, and never as an abbreviation (`st` is
-  unknown).
+  v1.16 `aws-roles` (D215 U1), and from v1.19 `shared` (D244 B1) or from v1.26 `boot-disk` (D269 P3). Commands match
+  whole words without regard to case. An abbreviation such as `st` is unknown.
 - **Parameter names are matched without regard to case**, and a value follows its name as the next
   argument (`-GiB 4`). **The argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`,
   `-Platform`, `-Confirm`, from v1.10 `-Project`, from v1.11 `-Set` or `-Region`, from v1.15
   `-Add` or `-Grow` or, from v1.16, `-Rename` or `-Name` is its value, whatever it looks like**, so
   `-Alias -Fx` gives `-Alias` the value `-Fx`, and `-GiB -1` gives `-GiB` the value -1.
-  `-All`, `-Quiet`, `-Unleased`, `-Remove`, from v1.15 `-Join` and, from v1.16, `-Check` are switches, and take no value, **but for `-Remove` on
+  `-All`, `-Quiet`, `-Unleased`, `-Remove`, `-Join`, `-Check`, `-DiscardWork`, `-End`, `-PutAway`, `-BringBack`
+  and `-DryRun` are switches and take no value, **but for `-Remove` on
   a line whose command is `disk`, from v1.15, where it takes a value as `-Add` does** (D206 E2). The
   command is found first for this: the first argument that is a command's name, in any case, and is
   not the value of another parameter. So no line that names no `disk` is read in another way than
@@ -375,8 +377,8 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   |---|---|
   | An argument that looks like a GitHub token, by the token guard above, before everything else | `agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it from stdin.` |
   | An argument that holds a Tailscale secret, by the same guard, right after it, from v1.15 | `agentspace: A Tailscale secret MUST NOT be given on the command line. tailscale-client reads it from stdin.` |
-  | No command | `agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles.` |
-  | An unknown command `<arg>` | `agentspace: Unknown command '<arg>'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles.` |
+  | No command | `agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, boot-disk, desktop, tailscale-client and aws-roles.` |
+  | An unknown command `<arg>` | `agentspace: Unknown command '<arg>'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, boot-disk, desktop, tailscale-client and aws-roles.` |
   | A second positional argument `<arg>` | `agentspace: Unexpected argument '<arg>'.` |
   | An unknown parameter `<arg>` (an argument that starts with `-` and is not a parameter's value) | `agentspace: Unknown parameter '<arg>'.` |
   | A parameter given twice, `-Quiet` and `-All` included | `agentspace: <name> is given more than once.` |
@@ -410,7 +412,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   command-list messages' `retire`, last, is E0.12-T06-S01's, added in the order the commands were
   added, its `github-token` is E1.10-T01-S04's, its `region` and `network` are E1.11-T01-S02's, and
   its `disk`, its `desktop` and its `tailscale-client` are E1.15-T01-S03's, E1.15-T01-S09's and E1.15-T02-S08's, and
-  its `aws-roles`, last, is E1.16-T01-S04's, and its `shared`, after `network`, is E1.19-T01-S01's. `<arg>` is the argument as given, with each control character in it
+  its `aws-roles`, last, is E1.16-T01-S04's, its `shared` is E1.19-T01-S01's and its `boot-disk` is E1.26-T01-S03's. `<arg>` is the argument as given, with each control character in it
   written as `?`, so that the message stays one line: so `grow -GiB -0` reports `'-0'` and
   `grow -GiB +0` reports `'+0'`.
 - **The checks run in this order, and the first failure ends the command:** from v1.10 the token
@@ -423,8 +425,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   order; then the host checks below, in their order, with v0.12's three among them and
   v0.12-T06's two; then, from v1.15, `desktop`'s platform check below; then `grow`'s `-GiB` check
   below; then `retire`'s check
-  ([retire](#retire), its command line); then, from v1.0-T04, the last check below, of a command
-  given no host (D128). So
+  ([retire](#retire), its command line); then the check for a missing host (D128), then the checks of `boot-disk` (D269 P3). So
   `status -GiB abc -Alias bad!` reports the `-GiB` message, `status -Host bad! -GiB abc` reports
   the `-Host` message, `ca -Alias x -Host y` reports `agentspace: -Alias applies to up alone.`, and
   `grow -All -GiB 0` reports `agentspace: -All applies to status, down and sync alone.` **At each argument a
@@ -452,10 +453,10 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 
 | Parameter | Type | Default | Applies to | Notes |
 |---|---|---|---|---|
-| `-GiB <n>` | Integer | `2` for `grow`; none for `disk`, whose `-Add` and `-Grow` need it | `grow`, `disk` | For `grow`, the GiB to add to the root volume, 1 or more (D61); from v1.15, for `disk -Add` the size the disk is made with or raised to and for `disk -Grow` the GiB to add ([disk](#disk)). Every command checks its form ([Command line](#command-line)), so `status -GiB abc` is a usage error; `grow` then refuses a value of 0 or less before any AWS call, `disk` refuses one outside its range or with neither `-Add` nor `-Grow`, and every other command, `guard` included, ignores the value ([grow](#grow)). |
+| `-GiB <n>` | Integer | `2` for `grow`; none for `disk`, whose `-Add` and `-Grow` need it | `grow`, `disk` | For `grow`, the GiB to add to the root volume, 1 or more (D61); from v1.15, for `disk -Add` the size the disk is made with or raised to and for `disk -Grow` the GiB to add ([disk](#disk)). Every command checks its form ([Command line](#command-line)), so `status -GiB abc` is a usage error; `grow` then refuses a value of 0 or less before any AWS call, `disk` refuses one outside its range or with neither `-Add` nor `-Grow`, `boot-disk` refuses the parameter, and `guard` ignores the value ([grow](#grow)). |
 | `-Alias <alias>` | SSH host alias | The host's own alias, `agentspace-host.<host name>` (D259 H7) | `up` | The SSH host alias the token push connects with (D9, card #0057). Any other command given `-Alias` fails. |
-| `-Host <project>[.<hostname>]` | Project and optional hostname | None: every command that takes it needs it, or `-All` where `-All` applies (D128) | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D104, D128), from v1.15 `disk` (D206) and `desktop` | The exact host, with the original as the default (D259 H12). `-Host swimcoach` names swimcoach's record, an ordinary host's (D128). `ca` and `guard` given `-Host` fail. [Which host a command acts on](#which-host-a-command-acts-on). |
-| `-Platform <os/arch>` | Platform | `linux/arm64`; for `desktop`, `windows/amd64` | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D91, D101, D104), from v1.15 `disk`, which needs it and has no default (D206 E2, D209 X7), and `desktop`, which takes `windows/amd64` alone | The platform of the project's host the command acts on: `linux/arm64`, `linux/amd64` or `windows/amd64`, normalized, in every form the lease CLI's `--platform` takes ([Command line](#command-line); architect, 2026-11-26, for v0.12-T01, pins P1, P9 and P38). With `-Host`, `-Platform linux/arm64` is the same as no `-Platform` in every respect. **It needs `-Host`**: `-Platform` without `-Host` fails, so swimcoach's host on another platform is named `-Host swimcoach -Platform <platform>`. `ca` and `guard` given `-Platform` fail, and so does `-Platform` with `-All`, which acts on every platform's hosts (architect, 2026-11-26, for v0.12-T01, pin P39). [A host's platform and its names](#a-hosts-platform-and-its-names). |
+| `-Host <project>[.<hostname>]` | Project and optional hostname | None: every command that takes it needs it, or `-All` where `-All` applies (D128) | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D104, D128), from v1.15 `disk` (D206) and `desktop`, from v1.26 `boot-disk` | The exact host, with the original as the default (D259 H12). `-Host swimcoach` names swimcoach's record, an ordinary host's (D128). `ca` and `guard` given `-Host` fail. [Which host a command acts on](#which-host-a-command-acts-on). |
+| `-Platform <os/arch>` | Platform | `linux/arm64`; for `desktop`, `windows/amd64` | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D91, D101, D104), from v1.15 `disk`, which needs it and has no default (D206 E2, D209 X7), `desktop`, which takes `windows/amd64` alone, and from v1.26 `boot-disk` | The platform of the project's host the command acts on: `linux/arm64`, `linux/amd64` or `windows/amd64`, normalized, in every form the lease CLI's `--platform` takes ([Command line](#command-line); architect, 2026-11-26, for v0.12-T01, pins P1, P9 and P38). With `-Host`, `-Platform linux/arm64` is the same as no `-Platform` in every respect. **It needs `-Host`**: `-Platform` without `-Host` fails, so swimcoach's host on another platform is named `-Host swimcoach -Platform <platform>`. `ca` and `guard` given `-Platform` fail, and so does `-Platform` with `-All`, which acts on every platform's hosts (architect, 2026-11-26, for v0.12-T01, pin P39). [A host's platform and its names](#a-hosts-platform-and-its-names). |
 | `-InstanceType <type>` | EC2 instance type | None: the stack's previous value, or the template's default for a stack `deploy` creates | `deploy`, for every host | The instance type the host's stack is deployed with (P13, architect, 2026-11-20, for v0.07-T01; D67, D71). **It is the one way any host changes size** (D67): `stack-parameters.json`'s `InstanceType` is not passed and not used ([deploy](#deploy), step 2; architect, 2026-11-23, for v0.09-T01, pin P6). A provisioning run gives its deploy step one from its project's `pending` leases when no live `ready` lease holds the host ([provision](#provision), step 4), and its command line takes none. Any other command given `-InstanceType` fails. |
 | `-Confirm <host name>` (from v0.12-T06), or for `disk`, `<host name>:<disk>` (from v1.15) | A host's name, or a disk's | None | `retire`, which requires it (D104; architect, 2026-11-28, for v0.12-T06, pin P1); `disk -Remove`, which requires it (D206 E2) | The [full host name](#a-hosts-platform-and-its-names), compared byte for byte with the name `-Host` and `-Platform` give ([retire](#retire)); for `disk -Remove`, that name, a colon and the disk's name, or its letter in upper case, such as `xpired:agentspace-git-repo` for a `linux/arm64` host and `xpired.windows-amd64:D` for a `windows/amd64` one ([disk](#disk)). From v1.16 `aws-roles` takes it too, with the one value `agentspace-stacks`, in place of the yes it asks for ([aws-roles](#aws-roles); D215 U2). Any other command given `-Confirm` fails (host check 6). |
 | `-All` | Switch | Off | `status`, `down`, `sync` | Every host in the host registry, one at a time ([Every host at once](#every-host-at-once--all)). Any other command given `-All` fails, and so does `-All` with `-Host`. |
@@ -468,11 +469,15 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 | `-Rename <disk>` (from v1.16) | Disk's name, or its letter, `D` to `G` | None | `disk`, on a Linux platform | The disk to give the name that `-Name` says ([disk](#disk); D219 N5). Any other command given `-Rename` fails, and so does `disk` on `windows/amd64` or without `-Name`. |
 | `-Name <new name>` (from v1.16) | A new disk's name | None | `disk -Rename`, which requires it | The disk's name from then on ([disk](#disk); D219 N2, N5). Any other command given `-Name` fails, and so does `disk` without `-Rename`. |
 | `-DiscardWork` (from v1.15) | Switch | Off | `disk -Remove`, on a Linux platform | The host looks for no work before the disk is deleted (D209 X13; [disk](#disk)). Any other command given `-DiscardWork` fails, and so does `disk` without `-Remove` or on `windows/amd64`. |
+| `-End` | Switch | Off | `disk` | Apply the terms of the last lease hold ([disk](#disk)). |
+| `-PutAway` | Switch | Off | `boot-disk` | Take one step to put a stopped host's boot disk away ([boot-disk](#boot-disk)). |
+| `-BringBack` | Switch | Off | `boot-disk` | Return the boot disk to the same machine ([boot-disk](#boot-disk)). |
+| `-DryRun` | Switch | Off | `disk -End`, `boot-disk` | Report what would happen without making changes. |
 | `-Set <region>` (from v1.11) | AWS region's name | None: `region` then only lists | `region` | The region to make current, the one a new host's stack is made in (D183 R1, R4; [region](#region)). Any other command given `-Set` fails. |
 | `-Region <region>` (from v1.11) | AWS region's name | None | `network` (D183 R4) and, from v1.19, `shared`, each of which requires it | The region to make agentspace's network in ([network](#network)), or what its new hosts share ([shared](#shared)). Any other command given `-Region` fails. |
 | `-Join` (from v1.15) | Switch | Off | `desktop` | Lets the host join Tailscale, which a person approves, before the desktop is opened (D208 S4; [desktop](#desktop)). Any other command given `-Join` fails. |
 | `-Check` (from v1.16) | Switch | Off | `aws-roles` | Changes nothing, and says what differs ([aws-roles](#aws-roles); D215 U1). Any other command given `-Check` fails, and so does `-Check` with `-Remove` or `-Confirm`. |
-| `-Quiet` | Switch | Off | Every command | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)); for `github-token` and `tailscale-client`, every line it prints to stdout ([github-token](#github-token)); for `region`, every line but its listing ([region](#region)); for `disk`, every line but its list ([disk](#disk)); for `aws-roles`, its `Done:` lines alone ([aws-roles](#aws-roles)). |
+| `-Quiet` | Switch | Off | Every command | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)); for `github-token` and `tailscale-client`, every line it prints to stdout ([github-token](#github-token)); for `region`, every line but its listing ([region](#region)); for `disk`, every line but its list and dry run ([disk](#disk)). A `boot-disk` result always prints. For `aws-roles`, its `Done:` lines alone ([aws-roles](#aws-roles)). |
 | `-h`, `--help` | Switch | | Every level | Prints the help of the level it is at to stdout and exits 0, doing nothing else. The prototype has no help of its own ([Q2](#open-questions)); the texts below are what the rewrite MUST print, naming the operator `agentspace-operator` ([Programs and install layout](#the-programs)). |
 
 **`github-token`'s checks come right after the command is found, from v1.10** (D181 G4), before
@@ -499,8 +504,9 @@ before the `-Alias` checks, so a line refused before v1.11 keeps its message: a 
    `agentspace: -Set does not apply to <command>.`, and **any command but `network` and, from v1.19, `shared` given
    `-Region`** with `agentspace: -Region does not apply to <command>.`, checked in that order. **From
    v1.15, any command but `disk` given `-Add`, then `-Grow`, then `-DiscardWork`, then, from v1.16, `-Rename`,
-   then `-Name`,** fails right after
-   them with `agentspace: <name> does not apply to <command>.` (D206 E2, D209 X13, D219 N5).
+   then `-Name`, then `-End`,** fails with `agentspace: <name> does not apply to <command>.` (D206 E2, D209 X13, D219 N5).
+   The same refusal follows for `-DryRun` outside `disk` and `boot-disk`, then for `-PutAway` and
+   `-BringBack` outside `boot-disk`, in that order.
 2. **`region`, `network`, from v1.15 `tailscale-client`, from v1.16 `aws-roles` or, from v1.19, `shared` given any other parameter** fails with
    `agentspace: <name> does not apply to <command>.`, the first given of `-Host`, `-Platform`,
    `-All`, `-GiB`, `-Alias`, `-InstanceType`, `-Confirm` and `-Unleased`, in that order, whatever
@@ -685,7 +691,7 @@ written. No other command checks the value.
 1, before the home and the system folder, as `grow`'s check is ([retire](#retire), its command
 line; D104).
 
-**Then, from v1.0-T04, the last check: a command that needs a host and was given none** (D128).
+**Then the check for a missing host** (D128).
 Every command but `ca` and `guard`, given neither `-Host` nor `-All`, fails with exit 1:
 
 | Command | Message |
@@ -697,13 +703,17 @@ Every command but `ca` and `guard`, given neither `-Host` nor `-All`, fails with
 | `down` | `agentspace: down needs -Host <project> or -All.` |
 | `status` | `agentspace: status needs -Host <project> or -All.` |
 | `grow` | `agentspace: grow needs -Host <project>.` |
+| `boot-disk` (from v1.26) | `agentspace: boot-disk needs -Host <project>.` |
 | `desktop` (from v1.15) | `agentspace: desktop needs -Host <project>.` |
 
 `<project>` is written as those nine characters, in the form of check 4's message, which
-`provision` and `retire` meet first, and `disk` by its own check 2. **It is the last check of the command line, and renumbers
-none**, so every line refused before v1.0-T04 keeps its message: `status -InstanceType m9g.xlarge`
+`provision` and `retire` meet first, and `disk` by its own check 2. It renumbers no earlier check, so every line refused before v1.0-T04 keeps its message: `status -InstanceType m9g.xlarge`
 check 5's, `grow -GiB 0` `grow`'s, `up -Platform linux/amd64` check 4a's, and an `-Alias` refusal
 its own.
+
+**Finally `boot-disk` checks its own switches** (D269 P3). A line with `-GiB` fails with
+`agentspace: -GiB does not apply to boot-disk.` Then a line with both actions or neither fails with
+`agentspace: boot-disk needs exactly one of -PutAway and -BringBack.`
 
 Nothing is started before these checks either, and none reads a file.
 
@@ -757,7 +767,7 @@ prototype does for every usage error, the `-Alias` refusals included ([Q1](#open
 closed).
 
 **A failure MUST end the command at once**, with nothing after it run, and MUST print one message
-that starts `agentspace: `. **The two exceptions are `-All` and `guard`** ([Every host at
+that starts `agentspace: `, except for the refusal prefix of [boot-disk](#boot-disk) (D269 P3). **The two exceptions to stopping at once are `-All` and `guard`** ([Every host at
 once](#every-host-at-once--all); [guard](#guard)): a failure on one host ends that host's part, and
 the command goes on to the next host and exits 1 at its end, unless the failure is #0034's sign-in
 message, which ends it at once (architect, 2026-11-20, for v0.07-T01; for `guard`, architect,
@@ -774,7 +784,7 @@ some cases
 - **Each message is one line**, except the few that this page shows on several lines, ending in a
   line feed. [`aws-roles`](#aws-roles)' question alone, from v1.16, has no line feed: the answer is typed after it. A message starts with a capital, or with `agentspace: `, or with a path or an
   identifier.
-- **A failure starts `agentspace: `**, followed by the text this page gives.
+- **A failure starts `agentspace: `**, except when [boot-disk](#boot-disk) reports a doubt (D269 P3).
 - **A warning starts `agentspace: ` too**, and does not change the exit code. Only the token push,
   `provision`'s last step, which places the project's pending leases ([provision](#provision)),
   the set-up, for a warning of the host's, a patch run that failed among them ([The set-up over two connections](#the-set-up-over-two-connections); P21), and
@@ -787,7 +797,7 @@ some cases
   ([tailscale-client](#tailscale-client)), and `-Quiet` withholds every one of them, its link
   included, as it withholds a progress message.
 - **`-Quiet` suppresses progress messages and warnings.** Failures, `status`'s report, from v1.11
-  `region`'s listing ([region](#region)), from v1.15 `disk`'s list ([disk](#disk)), from v1.16 all
+  `region`'s listing ([region](#region)), `disk`'s list and dry run ([disk](#disk)), [boot-disk](#boot-disk)'s result, from v1.16 all
   that [`aws-roles`](#aws-roles) prints but its `Done:` lines, from v1.15 [`desktop`](#desktop)'s link to join Tailscale
   and the two lines around it,
   its host's certificate's fingerprint and its two lines that say that it holds the connection, and the
@@ -1450,7 +1460,7 @@ settles [Q10](#open-questions) here, and keeper.md's [Q3, Q8 and Q10](keeper.md#
 |---|---|---|---|---|
 | `agentspace.exe` | The lease CLI, run as `agentspace` | [lease-api.md](lease-api.md) | Console program | `AGENTSPACE_CMD` |
 | `agentspace` | The lease CLI's wrapper for Git Bash and other POSIX shells: it runs `agentspace.exe` from its own folder with its arguments unchanged and MSYS path conversion off, as [lease-api.md, The program](lease-api.md#the-program) allows | lease-api.md | POSIX `sh` script, no extension, with LF line ends and `#!/bin/sh` as its first line, which is what makes Git Bash run a file with no extension | None |
-| `agentspace-operator.exe` | The operator: `deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, `retire`, `github-token`, from v1.11 `region` and `network`, from v1.15 `disk`, `desktop` and `tailscale-client`, from v1.16 `aws-roles`, and from v1.19 `shared` | [Command line](#command-line) | Console program | `AGENTSPACE_OPERATOR_CMD` |
+| `agentspace-operator.exe` | The operator: `deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, `retire`, `github-token`, from v1.11 `region` and `network`, from v1.15 `disk`, `desktop` and `tailscale-client`, from v1.16 `aws-roles`, from v1.19 `shared` and from v1.26 `boot-disk` | [Command line](#command-line) | Console program | `AGENTSPACE_OPERATOR_CMD` |
 | `agentspace-ssh-proxy.exe` | The ProxyCommand | [The ProxyCommand](#the-proxycommand) | Console program | `AGENTSPACE_SSH_PROXY_CMD` |
 | `agentspace-keeper.exe` | The keeper | [keeper.md, Command line](keeper.md#command-line) | Console program | `AGENTSPACE_KEEPER_CMD` |
 | `agentspace-keeper-task.exe` | The keeper task's launcher, which the logon task runs | [keeper.md, The task's launcher](keeper.md#the-tasks-launcher) | Windows program, with no console | None |
@@ -3149,6 +3159,7 @@ operator region [-Set <region>] [-Quiet]
 operator network -Region <region> [-Quiet]
 operator shared -Region <region> [-Quiet]
 operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
+operator boot-disk -Host <host> [-Platform <os/arch>] -PutAway | -BringBack [-DryRun] [-Quiet]
 operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
 operator tailscale-client [-Remove] [-Quiet]
 operator aws-roles [-Check | [-Remove] [-Confirm agentspace-stacks]] [-Quiet]
@@ -3158,7 +3169,7 @@ operator -h | --help
 **Help** (v1.19's change to it, `shared`, E1.19-T01-S01's text under D244 B1; v1.17's change to it, `-Iops` and `-Mbps` out, E1.17-T01-S02's text under D230 X3 and D234 P4; v1.16's change to it, `-Rename` and `-Name`, E1.16-T02-S04's text under D219 N5; v1.16's change to it, `aws-roles` and `-Check`, E1.16-T01-S04's text under D215 U1; v1.16's change to it, `<disk>` for `disk`'s `<letter>`, `-Iops` and `-Mbps`, E1.16-T01-S07's text under D217 K2 and D219 N1; v1.15's last change to it, `tailscale-client`, E1.15-T02-S08's text under D208 S11; v1.15's change to it, `disk`, `-Add`, `-Grow` and `-Remove <letter>`, E1.15-T01-S03's text under D206 E2; v1.15's change to it, `desktop` and `-Platform`'s text, E1.15-T01-S09's under D206 V4; v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
 
 ```
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-DiscardWork] [-End [-DryRun]] [-Join] [-Check] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-DiscardWork] [-End | -PutAway | -BringBack] [-DryRun] [-Join] [-Check] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
@@ -3194,6 +3205,7 @@ Commands:
              profiles and a security group; or bring it up to date
   disk       List, add, grow, rename or remove the disks a project adds to
              its host
+  boot-disk  Put away a stopped host's boot disk or bring it back
   desktop    Open the desktop of a project's Windows GPU host in Amazon
              DCV's viewer
   tailscale-client
@@ -3241,11 +3253,13 @@ Parameters:
   -Name <new name> For disk -Rename: the disk's new name
   -DiscardWork     For disk -Remove on a Linux host: look for no unsaved work
   -End             For disk: apply the terms of the host's last lease hold
-  -DryRun          For disk -End: report what would happen without changes
+  -PutAway         For boot-disk, take one step to save the disk as a snapshot
+  -BringBack       For boot-disk, return the disk to the same machine
+  -DryRun          For disk -End and boot-disk, report without making changes
   -Join            For desktop: let the host join Tailscale first
   -Check           For aws-roles: change nothing, and say what differs
   -Quiet           Print no progress or warnings; failures, status and
-                   disk's list and dry run still print
+                   disk's list, dry runs and boot-disk's result still print
   -h, --help       Print this help, or a command's, and exit
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
@@ -8945,6 +8959,54 @@ check of D207 L5: the raw read, the serial number's form and the cmdlets themsel
 (#0567) the same conformance file and tests, and `box/tests/test_agentspace_disk.py`, for the host's
 program. What of the Linux part has been tried on a real host, and what has not, is under [disk on a Linux
 host](#disk-on-a-linux-host).
+
+### boot-disk
+
+```
+operator boot-disk -Host <host> [-Platform <os/arch>] -PutAway | -BringBack [-DryRun] [-Quiet]
+```
+
+RFC 2119 keywords apply. The command acts on one host and never starts it (D268 J8, J10, J16 and D269 P3).
+The caller MUST give exactly one action. The checks for [the command line](#command-line) apply first.
+
+- **`-PutAway`** takes one step per call. It asks for a snapshot, detaches the disk once the snapshot
+  is complete and verified, then deletes the saved volume on a later call. The result names the step
+  and says `Run -PutAway again to continue.` while more work remains. The manual command skips only
+  the 24-hour wait. It MUST refuse a live lease and MUST wait for any due data disk end to finish.
+- **`-BringBack`** leaves a boot disk already in place. Otherwise it reattaches the saved volume or
+  restores the disk from the snapshot of this machine and launch. It needs the machine the stack
+  names, even when the stack is incomplete.
+- **Both actions** MUST hold the host's `provision.lock` throughout the check and the step. The
+  operator MUST read the whole lease file under `leases.lock` and release that lock before calling
+  AWS. An unavailable lock or a missing or unreadable lease file prevents the step.
+- **`-DryRun`** reports what would happen and MUST NOT change anything. It refuses a missing lock
+  instead of creating one.
+
+The result goes to stderr even with `-Quiet`. Exit 0 means the step finished, nothing was due or the
+command is waiting. A wait gives its reason. A doubt exits 1 with a line beginning `Nothing was changed: `
+and the reason. Usage errors keep the usual `agentspace: ` prefix and exit 1.
+
+**Help:**
+
+```
+Usage: agentspace-operator boot-disk -Host <host> [-Platform <os/arch>] -PutAway | -BringBack [-DryRun] [-Quiet]
+
+Puts a stopped host's boot disk away as a snapshot or brings it back to
+the same machine. Neither action starts the host. Choose exactly one.
+
+  -Host <host>     Select <project>.<hostname> or just <project> for the
+                   original host on that platform.
+  -Platform <os/arch>
+                   linux/arm64 (default), linux/amd64 or windows/amd64.
+  -PutAway         Take one step now, even before the host has been off for
+                   a day. A live lease prevents this. The result says which
+                   step ran or why it waits. Repeat to continue.
+  -BringBack       Reattach the boot disk or restore it from its snapshot.
+  -DryRun          Report what would happen without changing anything.
+  -Quiet           Suppress progress and warnings. The result still prints.
+
+Exit codes: 0 done, nothing to do or waiting. 1 refusal or failure.
+```
 
 ### desktop
 

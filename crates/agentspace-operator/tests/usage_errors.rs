@@ -189,13 +189,19 @@ fn gib_takes_a_decimal_integer_in_the_32_bit_range() {
 
 #[test]
 fn every_command_checks_gib_s_form() {
-    // `status -GiB abc` is a usage error, and every command but grow and disk then ignores the value.
+    // Every command checks the form, including those that refuse -GiB.
     for command in COMMANDS {
         assert_line_fails(&format!("{command} -GiB abc"), &not_a_number("abc"));
         let line = format!("{} -GiB 7", command_args(command).join(" "));
         if matches!(
             command,
-            "github-token" | "region" | "network" | "shared" | "tailscale-client" | "aws-roles"
+            "github-token"
+                | "region"
+                | "network"
+                | "shared"
+                | "tailscale-client"
+                | "aws-roles"
+                | "boot-disk"
         ) {
             // From v1.10 `github-token` takes no `-GiB` at all (D181 G4), nor from v1.11 do
             // `region` and `network` (D183 R4), nor from v1.15 does `tailscale-client` (D208 S11),

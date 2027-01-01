@@ -232,6 +232,7 @@ fn request(command: Command) -> Request {
         set: None,
         network_region: None,
         disk: None,
+        boot_disk: None,
         join: false,
         check: false,
     }
