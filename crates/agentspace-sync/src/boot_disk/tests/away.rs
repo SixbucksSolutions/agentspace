@@ -235,3 +235,58 @@ fn the_detached_source_must_still_be_available_unattached_and_owned() {
         assert_eq!(w.volumes.borrow().len(), 1);
     }
 }
+
+#[test]
+fn each_completed_action_records_its_state_and_one_release_line() {
+    let mut w = World::linux();
+    let check = |w: &World, state: &str| {
+        let report: Value = serde_json::from_slice(&fs::read(w.report()).unwrap()).unwrap();
+        assert!(report["state"] == state && report["at"] == format_time(w.now));
+        assert!(report["machine"] == INSTANCE);
+        if state == "back" {
+            assert!(report["stopped"].is_null() && report["launch"].is_null());
+        } else {
+            assert!(report["stopped"] == format_time(NOW) && report["launch"] == w.launch);
+        }
+    };
+    w.save();
+    check(&w, "saving");
+    w.advance(5);
+    assert_eq!(w.put(true), Step::Detaching);
+    check(&w, "detached");
+    w.advance(5);
+    assert!(matches!(w.put(true), Step::Away { .. }));
+    check(&w, "away");
+    w.advance(5);
+    assert!(matches!(w.put(true), Step::Away { .. }));
+    assert_eq!(w.back().unwrap(), Back::Restored { gib: 12 });
+    check(&w, "back");
+    assert_eq!(w.back().unwrap(), Back::WasThere);
+    let lines = fs::read_to_string(w.home.path().join("release.log")).unwrap();
+    assert_eq!(lines.lines().count(), 4);
+    for (line, state) in lines.lines().zip(["saving", "detached", "away", "back"]) {
+        assert!(line.ends_with(&format!(
+            " host={} boot-disk {state} gib=12",
+            w.key.host_name()
+        )));
+    }
+}
+
+#[test]
+fn a_lost_detach_reply_after_a_launch_change_leaves_the_source_for_repair() {
+    let mut w = World::linux();
+    w.save();
+    w.change_on_detach = Some("2026-01-01T00:00:01Z");
+    // Tagging then detaching. The latter reaches EC2 but loses its reply.
+    w.interrupt.set(Some((w.changes.get() + 2, true)));
+    assert!(matches!(w.put(true), Step::Held(_)));
+    w.interrupt.set(None);
+    assert_eq!(w.count("detach-volume"), 1);
+    assert!(w.root().is_none());
+    w.advance(DAY);
+    assert!(matches!(w.put(false), Step::Held(_)));
+    assert!(w.back().is_err());
+    assert_eq!(w.count("delete-volume"), 0);
+    assert_eq!(w.count("attach-volume"), 0);
+    assert_eq!(w.volumes.borrow().len(), 1);
+}
