@@ -187,6 +187,8 @@ mod note;
 mod put;
 mod restore;
 #[cfg(test)]
+mod search;
+#[cfg(test)]
 mod tests;
 
 use agentspace_driver_ec2::limits::boot::{self, Snapshot};
