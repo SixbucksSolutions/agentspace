@@ -59,12 +59,15 @@ desktop and the viewer's server, and can restart once. If the 30-minute wait end
 
 **Every lease that needs a GPU MUST name `--gpu`, including a resize.** With no ready lease and
 none waiting for a GPU, a plain lease can take the GPU off. An idle host can also shrink.
-Changing machine type stops and starts the host. It keeps its persistent disks and ends
-running programs. A plain lease on a held host can use its extra resources, even a GPU
-that the lease's answer does not name.
+A resize keeps data disks. Changing machine type stops and starts the host, ending
+running programs and erasing local scratch. A plain lease on a held host can use its
+extra resources, even a GPU that the lease's answer does not name.
 
 A project SHOULD release competing leases on the same host before asking for a GPU.
-While another lease holds it, the result depends on the actual machine.
+**A last release can permanently delete the checkout.** Under the
+[new disk terms](using-agentspace.md#the-contract) the project MUST name each disk to keep,
+even when it intends to request the same host immediately. While another lease holds the host,
+the result depends on the actual machine.
 
 | What the host has | What happens |
 |---|---|
@@ -156,7 +159,7 @@ viewer only. A first approval through `-Join` has not been verified.
 |---|---|---|
 | `C:` | Windows and installed tools | Files, profiles and sign-ins |
 | `D:` through `G:` | Up to four managed data disks for checkouts, builds, tools and data | Files on each retained disk |
-| `S:` with `--fast-scratch` | Disposable builds and caches | Nothing |
+| `S:` with `--ephemeral-local-nvme` | Disposable builds and caches | Nothing |
 
 A new host starts with 100 GiB on `C:`. Earlier hosts keep their original size. Two test hosts
 had about 73 GiB free without the GPU software and 63 GiB with it. Growing `C:` requires
@@ -170,12 +173,19 @@ agentspace's keeper and Terry's word each time.
   it. A smaller one leaves it alone. AWS permits four changes per disk in 24 hours, each
   after the preceding change completes. The lease waits for the requested capacity.
   On a running host the project MAY take a second lease for this. Renewing adds no disks.
-- A disk stays on its named host through size changes and is billed until removal, even
-  when stopped. A copy can supply a new disk on another Windows host of the project in
-  the same region. `agentspace copy make --help` explains how.
-- **Removal permanently deletes the disk without taking a snapshot.** The project MUST
-  copy off what it needs before asking agentspace's keeper for removal. Terry's approval is
-  required. A host with data disks cannot be retired.
+- **The [contract](using-agentspace.md#the-contract) determines which data disks survive.**
+  Under the old terms disks stay until removed. Under the new terms, the project MUST use
+  the drive letter on every release to keep a disk. For example, from the laptop
+  `agentspace lease release <id> --retain-data-dir D --retain-data-dir E` keeps both drives.
+  A lease that expires keeps nothing on its own. An idle stop leaves the disks until
+  `expires_at`. An explicit release before then can still name them.
+- A kept disk costs money even while stopped, as a snapshot under the new terms. The next
+  lease restores the same drive letter. A separate project copy can supply a new disk on
+  another Windows host of the project in the same region. `agentspace copy make --help`
+  explains how.
+- **Manual removal permanently deletes the disk.** The project MUST copy off what it needs
+  before asking agentspace's keeper for removal and MUST have Terry's approval for it.
+  A host with data disks cannot be retired.
 
 ### Keeping Windows independent of managed data disks
 
@@ -188,9 +198,13 @@ volume or a Storage Space.
 
 ### Local disks
 
-A GPU host's local disks are erased at every stop. A project MUST disable its own formatter
-before asking for `--fast-scratch`. Agentspace leaves a project-formatted local disk alone
-until the next stop.
+**Every stop erases local disks.** A GPU host includes local NVMe at no extra cost.
+Agentspace tells the caller how to request managed scratch. A GPU request by itself
+does not enable it. From v1.25 the option for managed `S:` is
+`--ephemeral-local-nvme`. For earlier installs the caller SHOULD check
+`agentspace lease create --help`. A project MUST disable its own formatter before
+requesting managed scratch. Agentspace leaves a project-formatted disk intact until
+the next stop.
 
 Only a project that has **never** requested fast scratch MAY format a local disk itself
 after each start. It MUST choose an unused letter from `H:` upward and verify **both**

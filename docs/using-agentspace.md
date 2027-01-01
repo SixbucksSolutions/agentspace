@@ -4,38 +4,49 @@ RFC 2119 keywords state the rules.
 
 ## The contract
 
-**This contract binds every project, whether or not its agents have read it.** Before asking for a machine, changing one, copying or deleting its data or giving it back, an agent MUST run `agentspace guide` and read it whole. The rules cover both Claude Code and Codex.
+**This contract binds every project.** Before requesting, changing or releasing a machine or copying or deleting its data, every agent MUST run `agentspace guide` and read it whole.
+
+**On the new terms, a lone ready lease's plain release or expiry permanently deletes every data disk on that host. That can include the checkout. There is no Git check, backup or undo.** Waiting for an answer never pauses expiry.
+
+- **Which terms apply?** `agentspace project show` reports `end_with_lease` for new leases, disk `storage` and deadlines (`ends_at`). Projects registered from v1.25 start with `true`. Existing projects keep `false` (disks stay until explicitly removed) until their keeper confirms updated release commands. From the v1.25 install both accept retention flags. The laptop shows each live lease's terms with `agentspace project disks <project>`. If the clock moves backward, a warning can report a switch to old terms.
+- **New terms.** To save data disks the holder MUST act before `expires_at`. It can renew a ready lease or release with `agentspace lease release <id> --retain-data-dir <name>`. It MUST repeat the option for each disk to keep on **every release**, using Linux names or Windows letters. Repeating an ordinary release cannot add names. When recording names, the CLI refuses unknown disks. Without verification, release proceeds with a warning. Stderr lists disks when due and readable. Stdout describes the lease. `create`, `renew` and `touch` report the deadline. Touching never extends it.
+- **An hour without proof of life** stops the host and releases ready leases. On new terms disks stay until `expires_at`. Before then the project MAY explicitly release that lease with names to keep or take another lease on the same host to keep working. Projects MUST NOT rely on laptop sleep delaying deletion.
+- **Overlapping leases** on one host form a single hold. Each ends at release or expiry, whichever comes first. Silence counts through expiry. The latest end governs. A resize continues the hold even while pending. Otherwise releasing a lease that never reached `ready` records no names. If stderr identifies an earlier idle lease, holders MUST release that lease with names before expiry to keep disks. One lease on old terms protects every disk. Otherwise, when the hold ends and no lease is live, agentspace MUST keep all disks named by any release before its lease expired and delete the rest. Retention choices expire with the hold.
 
 | What | What agentspace provides | What the project does |
 |---|---|---|
-| Access | The installed `agentspace` on a host sends requests to the laptop for that project alone. If the laptop is asleep or the keeper program is off, new requests from a host do nothing. | The project takes its first lease on the laptop. From a host it MAY manage its own leases, add or grow data disks by lease, make and delete copies, see its inventory and run commands on its other ready hosts. |
-| Limits | Terry sets five limits per project. They apply on the laptop too. A request past one reports `over_limit`. The keeper takes the question to Terry once. | The project checks host count, largest size, allowed GPUs, total data disk GiB and copy count with `agentspace project show` on a host or `agentspace project show <project>` on the laptop. An `unknown` reading gives no assurance of spare room. |
-| Host | A lease gets exactly the named host. A new name makes an empty host. Each keeps its platform and has its own disks, board connection, proof of life and stop. Agentspace MUST NOT move leases, disks or files between hosts. | Every request for a host MUST name it by what it is for. A typo can buy a new machine. When host records are readable, the first stderr line of `lease create` shows whether the host exists or is new unless given `--quiet`. The project pays while it runs, and for storage even while stopped. |
-| Compute | Agentspace MUST honor explicit choices and supply at least the resources requested or say why it cannot. It MAY change defaults. Today they are `linux/arm64` and the smallest applicable size, except `xl` for a Windows resident lease. | A caller that needs a particular platform or size MUST specify it. A yes, including `--yes` or `--force`, accepts today's defaults for omitted values. |
-| Resize | A resize replaces the only live lease on a host. A refused request leaves the lease unchanged. | The project MUST use the new lease ID after a resize. A request to resize or release that would stop the requesting host MUST include `--yes` and can end the requesting session. The agent SHOULD ask for another host instead. |
-| Waiting | Agentspace checks pending leases every minute and retries when due. After an hour without its own touch, a pending lease is released regardless of work on its host. | A project still waiting MUST run `agentspace lease touch <id>` before each hour is up. Neither `get` nor `--wait` counts. |
-| Running | The last release requests a stop of that host alone. If setup is running, it stops the unleased host when it finishes. Expiry and an hour without proof can also stop the host. Only a lease or a connection through a live lease starts it again. | The project MUST keep each host alive while work continues. A stop ends every running program. |
-| Data disks | Agentspace MUST preserve the exact set of files written to disk, none missing or extra, with bit-identical contents, ownership, permissions and times, through releases, stops, starts, resizing and machine changes. It MUST compare file sets and contents before discarding a replaced disk and MUST NOT delete a disk in doubt. | The project chooses what reaches disk before a stop. Every data disk stays until explicitly removed. Removal is permanent. |
-| Fast scratch | `--fast-scratch` provides local storage by `ready`, with no guaranteed size. **Every stop erases it**, including a stop for inactivity. | The project MUST NOT keep its repository or anything it cannot recreate on `/data/fast-scratch` or `S:`. |
-| Copies | Agentspace copies only a data disk, only on request. The snapshot includes only writes that reached disk before it began. A completed copy can supply a new disk of this project in the same region and on the same OS. It MUST NOT overwrite an existing disk. | The project SHOULD pause writers until `copy make` answers and check for a cache flush warning. The copy outlives the host and costs money until the project deletes it. |
-| Data protection | **Agentspace MUST NOT back up data on its own or recover it.** Deletion has no undo. | **The project MUST push code and copy irreplaceable data off the host as it works.** It SHOULD test a restore. |
+| Access | A host sends requests to the laptop for its project alone. No new request runs while the laptop sleeps or the keeper program is off. | First leases require the laptop. Hosts MAY manage project leases, add or grow disks by lease, manage copies, check inventory and run commands on other ready hosts. |
+| Limits | Terry sets five project limits, binding on the laptop too. Exceeding one reports `over_limit`. The keeper asks Terry once. | Projects check usage and limits with `agentspace project show` on a host or `agentspace project show <project>` on the laptop. `unknown` guarantees nothing. |
+| Host | A lease gets the named host, with its own platform, disks, board connection, proof of life and stop. Agentspace MUST NOT move leases, disks or files between hosts. | Requests MUST name hosts by purpose. A typo can buy an empty machine. Unless quiet, `create` first reports new or existing on stderr when records are readable. Running machines and stored data cost money. |
+| Compute | Agentspace MUST honor explicit choices and supply at least the requested resources or explain why. Defaults MAY change. | Callers MUST specify required platforms and sizes. A yes, including `--yes` or `--force`, accepts defaults, currently `linux/arm64` and the smallest applicable size except `xl` for Windows resident leases. |
+| Resize | A resize replaces the sole live lease. Refusal leaves it unchanged. | The project MUST use the new ID. A resize or release that stops the calling host MUST include `--yes` and can end the session. Agents SHOULD request another host instead. |
+| Waiting | Agentspace checks pending leases every minute and retries when due. After an hour without its own touch, a pending lease is released regardless of host activity. | Waiting projects MUST run `agentspace lease touch <id>` before each hour ends. Neither `get` nor `--wait` counts. |
+| Running | The last release requests a stop of that host alone. Setup stops an unleased host when finished. Expiry can stop it too. Only a lease or a connection through a live lease restarts it. | The project MUST keep each working host alive. A stop ends every program. |
+| Data disks | Old terms keep all disks. New terms keep only disks named with `--retain-data-dir` on release before expiry. Agentspace MUST preserve the exact file set written to kept disks, with bit-identical contents, ownership, permissions and times across releases, stops, starts, resizes and machine changes. For file transfers it MUST compare file sets and contents before discarding the source. It MUST NOT delete in doubt. | Projects check terms with `agentspace project show` and decide which writes reach disk before stopping. A kept disk counts at full size against the limit even as a snapshot. |
+| Fast scratch | `--ephemeral-local-nvme` provides local storage by `ready`, with no guaranteed size. GPU hosts include the hardware at no extra cost but require the option for managed scratch. **Every stop erases it.** | Projects MUST NOT keep repositories or irreplaceable files on `/data/fast-scratch` or `S:`. |
+| Copies | Agentspace copies data disks only on request, including writes already on disk. A completed copy can supply a new disk within the project, region and OS. It MUST NOT overwrite a disk. | Projects SHOULD pause writers until `copy make` answers and check for a flush warning. Copies outlive hosts and cost money until deleted. |
+| Data protection | **Agentspace MUST NOT back up data on its own or recover it.** | **Projects MUST push code and copy irreplaceable data off the host as they work.** They SHOULD test a restore. |
 | Managed service | Agentspace MUST keep what it manages working and patched and leave the project unrestricted root or administrator access. | The project MUST NOT change managed parts. It bears any resulting downtime or data loss. Agentspace owes no repair and MAY retire the host. |
 | Changes | Agentspace MUST update this contract and tell each project's keeper before a change takes effect. | Projects SHOULD use the installed CLI and report discrepancies to agentspace's keeper. Conflicting documents MUST be corrected together. |
 
-Agentspace writes no files of its own on a data disk. Filesystem housekeeping such as `lost+found`, `System Volume Information` and `$RECYCLE.BIN` is outside the file guarantee. A data disk lives in one availability zone. Losing that zone can lose the data. The promise ends at [AWS's gp3 durability](https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volume-types.html), 99.8% to 99.9% annually. A second disk on the same host is no backup.
+Under the new terms agentspace snapshots kept disks after stopping the host. Agentspace MUST verify completion before removing volumes. The next lease reuses or restores each disk block for block at its old path and size, or larger if requested. For 30 GiB the first snapshot took about 30 minutes offline. The first full read after restore took five minutes. Boot disks and project copies are unaffected. Snapshots here never appear in `copy list`.
+
+From the v1.25 install, `--ephemeral-local-nvme` replaces `--fast-scratch`. Earlier installs accept only the old spelling, which also works throughout v1.25.
+
+Agentspace writes no files of its own on data disks. Filesystem housekeeping such as `lost+found`, `System Volume Information` and `$RECYCLE.BIN` is excluded. [AWS's gp3 durability](https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volume-types.html) limits the guarantee to 99.8% to 99.9% annually. Zone loss can destroy every disk on a host.
 
 **Managed parts** include disk layouts, filesystems and mounts, SSH and its keys, Session Manager, the login account, shell and profile, network and forwarded ports, patching, swap, system logs and metrics, agentspace programs, services, tasks and state, installed tools, wrappers, tokens, agent rules and transcript locations, GPU driver and desktop, DCV, Tailscale and the host's AWS resources. Projects MAY add their own software, services and settings. They support their own tools. A Linux boot disk with under 1 GiB free misses patches. Boot updates Node LTS and `uv`, plus Linux packages and agents or Windows Git and `gh`. An older `fnm` Node of the same major disappears. They SHOULD keep older tool versions separately and invoke them by path. A full Linux setup resets Rust to stable. A project can select another in `rust-toolchain.toml`.
 
 ## Proof of life
 
-**A long command during which no session writes MUST run on its host under `agentspace-touch -- <command> [args...]`.** An agent other than Claude Code or Codex MUST run that way too. An hour without proof releases every ready lease on the host and stops it. An open SSH window and a busy CPU prove nothing. Work recorded by either agent counts on that host alone. A resident lease has the same one-hour limit. On the host, `agentspace-touch --help` explains the stamps.
+**A long command during which no session writes MUST run under `agentspace-touch -- <command> [args...]`.** Agents other than Claude Code and Codex MUST run that way too. Work recorded by either agent counts on that host alone. Neither open SSH windows nor busy CPUs prove life. The hour applies to resident leases too. See `agentspace-touch --help`.
 
 ## A Linux host's disks
 
-- **Names.** A data disk MUST have a useful name of at least two hyphenated words describing its contents or ticket. It mounts at `/data/<name>`. A checkout MUST be in a subfolder so Git does not encounter `lost+found`.
-- **Boot.** A project **MUST NOT put a managed disk in `/etc/fstab`**, even with `nofail`. A missing disk could block boot and SSH. Agentspace mounts disks after boot. A program SHOULD check `mountpoint -q /data/<name>` before writing.
-- **Space.** The boot disk is small. See `agentspace lease create --help` for placing builds, logs and temporary files on a data disk.
-- **Removal.** A project SHOULD request removal of unused paid disks. It MUST keep a ready lease, move every program, session and shell out of the disk's folders and copy off everything it needs first. Agentspace checks for uncommitted, untracked, stashed and unpushed Git work. It can miss ignored files, edits hidden by clean filters, commits held only by tags and files outside repositories.
+- **Names.** A disk name MUST describe contents or ticket in at least two hyphenated words. It mounts at `/data/<name>`. Checkouts MUST use subfolders to avoid `lost+found`.
+- **Boot.** Projects **MUST NOT put managed disks in `/etc/fstab`**, even with `nofail`. A missing disk could block boot and SSH. Agentspace mounts after boot. Programs SHOULD check `mountpoint -q /data/<name>` before writing.
+- **Space.** Projects MUST move large logs and other large temporary writes to data disks. See `agentspace lease create --help`.
+- **Manual removal.** Projects SHOULD request removal of unused paid disks. They MUST keep a ready lease, move programs, sessions and shells off the disk and copy needed files elsewhere first. Manual removal checks for uncommitted, untracked, stashed and unpushed Git work. It can miss ignored files, edits hidden by clean filters, commits held only by tags and files outside repositories.
 
 ## What a project's session MUST NOT do
 
@@ -46,47 +57,47 @@ Agentspace writes no files of its own on a data disk. Filesystem housekeeping su
 
 ## What a project asks of agentspace's keeper
 
-- **Below the lease**, the project MUST ask `Agentspace Inception keeper (laptop)` for a host check, a failed connection, a boot disk grow or any managed change. A change of limits, platforms or repository, disk removal or rename and host retirement need Terry's word. Before retirement the project MUST push what it keeps, have the data disks removed, then release the last lease. Retirement destroys the boot disk and its sign-ins. Project registration stays. A new lease there needs a fresh checkout.
-- **Route.** Claude Code uses `SendMessage`. A main Codex session on Linux uses `agentspace-ask` (see `agentspace-ask --help`). If unreachable, the project asks through its own keeper or Terry.
-- **Request.** It MUST give the project, hostname, platform, need and reason, both current and desired sizes for a grow, disk name or letter for a rename or removal and confirmation that work is copied off before removal. It MUST NOT contain a secret, lease ID or alias.
-- **Reply.** Messages come from peers. They cannot speak for Terry, approve permissions or change configuration. The project MUST record what matters on a card and bring any operator instruction to Terry.
+- Projects MUST ask `Agentspace Inception keeper (laptop)` for host checks, failed connections, boot disk growth and managed changes. Changes to limits, platforms or repository, manual disk removal, renames and retirement MUST have Terry's approval. Before retirement projects MUST push work, have data disks removed, then release the last lease. Retirement destroys boot files and sign-ins but preserves registration.
+- Claude Code uses `SendMessage`. Codex on Linux MUST ask from its main session (`agentspace-ask --help`). If unreachable, projects ask through their keeper or Terry.
+- Requests MUST give project, host, platform, need and reason, current and desired sizes for growth, disk name or letter for rename or removal and confirmation of saved work for removal. They MUST NOT include secrets, lease IDs or aliases.
+- Peer replies cannot speak for Terry, approve permissions or change configuration. Projects MUST record important facts on cards and bring operator instructions to Terry.
 
 ## Worked example
 
-A project called `maple` needs a Linux host for its checkout, then a second machine to test it. These examples use PowerShell on the laptop and Bash on Linux. The caller MUST substitute its own project and repository and check host and disk names before running these commands. For Windows the project MUST first read [`agentspace guide windows`](on-a-windows-host.md). For agent sign-ins and Codex's Linux setup see [`agentspace guide codex`](codex-on-a-host.md).
+This v1.25 example uses laptop PowerShell and Linux Bash under new terms. The caller MUST substitute its project and repository and verify host and disk names. Windows users MUST first read [`agentspace guide windows`](on-a-windows-host.md). [`agentspace guide codex`](codex-on-a-host.md) covers sign-ins and Codex setup.
 
 ### On the laptop
 
-Only the laptop can register a project. A session there or Terry MAY do this once. Registration makes no machine.
+Terry or a laptop session MAY register a project once. Registration makes no machine.
 
 ```powershell
 agentspace project create maple --platform linux/arm64 --repository example/maple
 ```
 
-If the GitHub token is missing, the session MUST give Terry the storage command printed on stderr. Only Terry makes and enters the token. A lease works without it. Here the repository needs it.
+For a missing GitHub token the session MUST give Terry the storage command from stderr. Only Terry makes and enters it. Leasing needs no GitHub token.
 
 ```powershell
 agentspace project show maple
 agentspace lease create --project maple --host architect --platform linux/arm64 --size m --disk maple-source:32 --wait
 ```
 
-**The caller MUST read the JSON `state` and connect only when it is `ready`.** Exit 0 can mean any of the following.
+**The caller MUST check JSON `state` and connect only at `ready`.** Any of these states can accompany exit 0.
 
-- **`ready`** means the host takes SSH and the requested disk is there. The caller saves this lease's `id` in `$architectId` for the release below.
-- **`pending`** means setup is still under way or waiting. After up to 30 minutes the caller can wait again with `agentspace lease get <id> --wait`, poll with plain `get` for a shorter wait or give it back. A warning on stderr says what needs attention. The lease's clock starts at `ready`.
-- **`unsatisfiable`** means the request cannot be met. The `reasons` say what to change. Nothing needs releasing.
+- **`ready`** means SSH and requested disks are available. The caller saves `id` as `$architectId`.
+- **`pending`** means setup continues or waits. After waiting up to 30 minutes the caller can try `agentspace lease get <id> --wait`, poll with `get` or release. Warnings go to stderr. The lease duration starts at `ready`.
+- **`unsatisfiable`** requires no release. The `reasons` explain why.
 
-A new desktop connection MUST use `<project>-<hostname>.<project>.project.agentspace`. On this laptop the connection for the example is
+New desktop connections MUST use `<project>-<hostname>.<project>.project.agentspace`.
 
 ```powershell
 ssh maple-architect.maple.project.agentspace
 ```
 
-For a single lease, the reply includes `ssh.host_alias`. For the full Git Bash path and the rules for choosing a connection see `agentspace ssh --help`.
+The reply includes `ssh.host_alias` for one lease. See `agentspace ssh --help` for Git Bash paths and connection choices.
 
 ### On the architect host
 
-The first connection finds no checkout. With the project's token stored, `gh` and `git` work by name. Each host needs its own checkout. Terry signs Codex in once on each Linux host that runs it.
+Each host needs its own checkout. With the token stored, `gh` and `git` work by name. Terry signs Codex in once per Linux host running it.
 
 ```bash
 mountpoint -q /data/maple-source && gh repo clone example/maple /data/maple-source/maple
@@ -94,31 +105,31 @@ agentspace project show
 agentspace lease create --host nightly-build --platform linux/arm64 --size l --disk build-files:32 --wait
 ```
 
-The host knows its project. It MAY omit `--project` and cannot name another. With `--plan` it sends the local file. Only the laptop can read an epic with `--board` and `--epic`. At `ready`, the architect saves the second lease's `id` as `build_id`. The command checks the mount, clones the default branch on a fresh disk and runs the tests. The outer `agentspace-touch` keeps the architect host alive while it waits. The inner one keeps the test host alive. The exit code comes back to the architect.
+A host MAY omit `--project` and cannot name another. With `--plan` it sends the local file. Only the laptop reads `--board` and `--epic`. At `ready` the architect saves the second `id` as `build_id`. Each `agentspace-touch` keeps its own host alive during testing. SSH returns the test's exit code.
 
 ```bash
 agentspace-touch -- agentspace ssh nightly-build 'mountpoint -q /data/build-files && gh repo clone example/maple /data/build-files/maple && cd /data/build-files/maple && agentspace-touch -- cargo test'
 ```
 
-If a host's command reports that the laptop did nothing (exit 69), the caller can retry later. If the connection was lost before the answer (exit 75), **the operation may already have run**. Before repeating it, the caller SHOULD check `agentspace lease list`, `agentspace copy list` or the remote command's result as appropriate.
+If the relay reports exit 69 the laptop did nothing. After a lost reply (exit 75), **the operation may have run**. Before retrying, callers SHOULD check `agentspace lease list --all` (plain `list` shows live leases), `agentspace copy list` or the remote result.
 
-The holder MUST renew any lease the work will outlast with `agentspace lease renew <id>` before `expires_at`. A touch leaves that deadline unchanged. An expired or released lease needs replacing before work resumes.
+Holders MUST run `agentspace lease renew <id>` before expiry if work continues. Released or expired leases need replacing.
 
 ### Giving both machines back
 
-The project MUST save its work before the last release. It SHOULD release each unneeded lease at once. With the second lease's `id` in `build_id`, the architect runs
+Projects MUST save work first and SHOULD release unused leases immediately. From the architect host, the project gives up the test host and permanently deletes its disposable `build-files` disk.
 
 ```bash
 agentspace lease release "$build_id"
 ```
 
-Back on the laptop, with the first lease's `id` in `$architectId`, the project runs
+Back on the laptop, this release keeps the checkout disk by name.
 
 ```powershell
-agentspace lease release $architectId
+agentspace lease release $architectId --retain-data-dir maple-source
 ```
 
-A later lease for the same name reuses that host. Giving it up permanently requires retirement.
+Hosts remain until retirement.
 
 ## Where to find the details
 
