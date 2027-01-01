@@ -8983,8 +8983,12 @@ The caller MUST give exactly one action. The checks for [the command line](#comm
   instead of creating one.
 
 The result goes to stderr even with `-Quiet`. Exit 0 means the step finished, nothing was due or the
-command is waiting. A wait gives its reason. A doubt exits 1 with a line beginning `Nothing was changed: `
-and the reason. Usage errors keep the usual `agentspace: ` prefix and exit 1.
+command is waiting. A wait gives its reason. The completed put-away reports the snapshot's GiB
+to one decimal place, as in `5.6 of 12 GiB`. A refusal exits 1 with `Nothing was changed: <reason>`.
+Once a real step has begun, a failure MUST instead say `The boot disk was not put away: <reason>`
+or `The boot disk is not back: <reason>` and exit 1. A snapshot may already exist or a
+volume may have been attached. Usage errors keep the usual
+`agentspace: ` prefix and exit 1.
 
 **Help:**
 

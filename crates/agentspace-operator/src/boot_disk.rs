@@ -122,8 +122,12 @@ pub(crate) fn run(parts: &Parts, request: &Request) -> Result<(), Failure> {
             State::Held(why) => return Err(held(why)),
         },
         BootDiskAction::BringBack { dry_run: false } => match boot_disk::bring_back(&target)
-            .map_err(|e| held(e.message.trim_start_matches("agentspace: ")))?
-        {
+            .map_err(|e| {
+                fail(format!(
+                    "The boot disk is not back: {}",
+                    e.message.trim_start_matches("agentspace: ")
+                ))
+            })? {
             Back::WasThere => PRESENT.into(),
             Back::Attached => "The boot disk was attached again.".into(),
             Back::Restored { gib } => format!("The boot disk was restored ({gib} GiB)."),
@@ -137,7 +141,8 @@ const PRESENT: &str = "The boot disk is already present.";
 
 fn put_line(step: Step, dry_run: bool, time: &dyn Fn(i64) -> String) -> Result<String, Failure> {
     Ok(match step {
-        Step::Held(why) => return Err(held(why)),
+        Step::Held(why) if dry_run => return Err(held(why)),
+        Step::Held(why) => return Err(fail(format!("The boot disk was not put away: {why}"))),
         Step::Nothing(why) => format!("Nothing to do: {why}"),
         Step::Waiting(why) => format!("Waiting: {why} {NEXT}"),
         Step::Saving if dry_run => "Would save the boot disk.".into(),
@@ -146,7 +151,7 @@ fn put_line(step: Step, dry_run: bool, time: &dyn Fn(i64) -> String) -> Result<S
         Step::Saving => format!("Saving the boot disk. {NEXT}"),
         Step::Detaching => format!("Detaching the boot disk. {NEXT}"),
         Step::Away { gib, of, since } => format!(
-            "Boot disk put away, {gib} of {of} GiB, since {}.",
+            "Boot disk put away, {gib:.1} of {of} GiB, since {}.",
             time(since)
         ),
     })

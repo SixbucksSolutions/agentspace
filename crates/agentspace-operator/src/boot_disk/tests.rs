@@ -1,5 +1,4 @@
-//! D269 P3. Exercise dispatch through the last refusal before the engine.
-//! The stand-in refuses every AWS call, including the first stack read.
+//! D269 P3. Exercise dispatch with an isolated registry, lease file and AWS stand-in.
 
 use super::*;
 use crate::testing::{FakeAws, FakeClock, FakeReach, FakeRemote, FakeSay, TempHome};
@@ -68,7 +67,7 @@ impl World {
         fs::write(self.state().join("leases.json"), file).unwrap();
     }
 
-    fn check(&self, action: &str, dry: bool, expected: &str) {
+    fn invoke(&self, action: &str, dry: bool, expected: &str, aws: &FakeAws) {
         let mut args = ["boot-disk", "-Host", "demo.build", action, "-Quiet"]
             .map(String::from)
             .to_vec();
@@ -79,7 +78,6 @@ impl World {
             panic!("Expected a boot disk request")
         };
         let say = FakeSay::new(request.quiet);
-        let aws = FakeAws::new(vec![]);
         let result = dispatch(
             &request,
             &Parts {
@@ -87,7 +85,7 @@ impl World {
                 ca_env: &CaEnv::default(),
                 say: &say,
                 report: &say,
-                aws: &aws,
+                aws,
                 remote: &FakeRemote::new(0),
                 clock: &FakeClock::new(),
                 reach: &FakeReach::default(),
@@ -100,6 +98,11 @@ impl World {
             assert_eq!(result.unwrap_err().message, expected);
             assert!(say.lines().is_empty());
         }
+    }
+
+    fn check(&self, action: &str, dry: bool, expected: &str) {
+        let aws = FakeAws::new(vec![]);
+        self.invoke(action, dry, expected, &aws);
         if expected == STACK {
             assert_eq!(aws.regions(), [REGION]);
             assert_eq!(
@@ -189,7 +192,7 @@ fn even_by_hand_a_data_end_waits_for_its_own_completion() {
 #[test]
 fn previews_describe_only_the_next_step_and_waiting_is_not_a_refusal() {
     let away = Step::Away {
-        gib: 2.5,
+        gib: 8.4531,
         of: 12,
         since: END,
     };
@@ -211,7 +214,7 @@ fn previews_describe_only_the_next_step_and_waiting_is_not_a_refusal() {
         (
             away,
             "Would delete the saved boot volume.",
-            "Boot disk put away, 2.5 of 12 GiB, since local time.",
+            "Boot disk put away, 8.5 of 12 GiB, since local time.",
         ),
     ] {
         assert_eq!(put_line(step, true, &time).unwrap(), preview);
@@ -222,7 +225,11 @@ fn previews_describe_only_the_next_step_and_waiting_is_not_a_refusal() {
             put_line(Step::Held("Unknown."), dry, &time)
                 .unwrap_err()
                 .message,
-            "Nothing was changed: Unknown."
+            if dry {
+                "Nothing was changed: Unknown."
+            } else {
+                "The boot disk was not put away: Unknown."
+            }
         );
         assert_eq!(
             put_line(Step::Nothing("Already away."), dry, &time).unwrap(),
@@ -232,5 +239,31 @@ fn previews_describe_only_the_next_step_and_waiting_is_not_a_refusal() {
             put_line(Step::Waiting("Saving."), dry, &time).unwrap(),
             "Waiting: Saving. Run -PutAway again to continue."
         );
+    }
+}
+
+#[test]
+fn a_return_that_has_begun_cannot_promise_nothing_changed() {
+    let w = World::new();
+    drop(w.provision());
+    w.write(pending("build"));
+    let note = host_dir_keyed(&w.home.ctx().home, &w.key).join("boot-disk.json");
+    for (dry, expected) in [
+        (
+            true,
+            "Nothing was changed: The boot disk could not be verified.",
+        ),
+        (
+            false,
+            "The boot disk is not back: The boot disk could not be verified.",
+        ),
+    ] {
+        let stack = json!({"Stacks":[{"StackName":w.key.stack_name(), "Outputs":[
+            {"OutputKey":"InstanceId", "OutputValue":format!("i-{:017x}",1)}
+        ]}]});
+        let aws = FakeAws::new(vec![Ok(stack), Ok(json!({}))]);
+        w.invoke(RETURN, dry, expected, &aws);
+        assert_eq!(aws.calls().len(), 2);
+        assert_eq!(note.exists(), !dry);
     }
 }
