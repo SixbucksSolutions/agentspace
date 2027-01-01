@@ -13346,14 +13346,14 @@ RFC 2119 keywords; the capitals are load-bearing. The architect's, 2027-01-01, f
 
 | Start | `linux/arm64` | `windows/amd64` | Files read after it |
 |---|---|---|---|
-| Plain, today's | 25 to 26 | 32 to 57 | 44 and 151 seconds |
-| From a returned disk, with AWS's 300 MiB/s | **38,** 12 of them to make and attach the disk | **122,** 12 of them for the disk | 44 and 150 |
-| From one without it | 89 | 278 | 213 and 890 |
+| Plain, today's | 25 to 26 | 32 to 57, and 48 to 54 with a GPU | 44, 151 and 232 seconds |
+| From a returned disk, with AWS's 300 MiB/s | **38,** 12 of them to make and attach the disk | **122,** and 147 with a GPU, 12 of them for the disk | 44, 150 and 227 |
+| From one without it | 89 | 278 and 290 | 213, 890 and 1,009 |
 
 - **J21, a return is asked at 300 MiB/s,** and at AWS's default when AWS refuses that, since a region takes 5,000 MiB/s at once. The second request has a client token of its own.
-- **So a host that was off for a day or more is `ready` about 12 seconds later on Linux, and about a minute and a half at the most on Windows.** A host that was off for less starts as today.
-- **What is saved:** a 12 GiB boot disk with 5.5 GiB in use became a snapshot of 8.5, which is 56% less at AWS, and a C: of 100 GiB with 27 in use one of 31, 81% less, each for the time that it is away.
-- **J22, J4's day is where the fee of a return and the saving meet:** after 1.7 days on that Linux host and after half a day on that Windows one. One day for both is simpler, and in between.
+- **So a host that was off for a day or more is `ready` about 12 seconds later on Linux, and 65 to 100 seconds later on Windows, where a GPU host is the slowest.** A host that was off for less starts as today.
+- **What is saved:** a 12 GiB boot disk with 5.5 GiB in use became a snapshot of 8.5, which is 56% less at AWS, and a C: of 100 GiB with 27 in use one of 31, 81% less, and a GPU host's with 37 in use one of 35, 78% less, each for the time that it is away.
+- **J22, J4's day is where the fee of a return and the saving meet:** after 1.7 days on that Linux host and after about half a day on those Windows ones. One day for both is simpler, and in between.
 
 **F, beside it:** #0752, a dry run of `disk -End` says what it waits for or doubts; #0753, a kept disk's snapshot, and a boot disk's, has a Name in the EC2 console. Snapshots that are there already get theirs at the next end of their disk, and none is changed for it alone.
 
