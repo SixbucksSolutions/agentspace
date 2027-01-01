@@ -54,7 +54,28 @@ impl Disk {
                 "A name to keep belongs only to a newer volume.",
             ));
         }
+        if retain
+            && self.before(due)
+            && self.volume.is_some()
+            && machine.is_some_and(|m| m.since.is_none())
+        {
+            return Err(Pause::Held("The machine's stop time is unknown."));
+        }
         for saved in &self.copies {
+            // A different volume at this name is a successor only if
+            // AWS links it to a completed copy of that source.
+            if saved.end < due
+                && let Some(volume) = &self.volume
+                && volume.id != saved.volume
+                && !self.copies.iter().any(|s| {
+                    s.volume == saved.volume
+                        && s.state == "completed"
+                        && volume.origin.as_ref() == Some(&s.id)
+                        && volume.gib >= s.gib
+                })
+            {
+                return Err(Pause::Held("The disk did not come from its kept snapshot."));
+            }
             if saved.end > due || (saved.end < due && saved.started >= due) {
                 return Err(Pause::Held("A kept snapshot may belong to a later hold."));
             }
@@ -69,7 +90,9 @@ impl Disk {
                     && (saved.volume != volume.id
                         || saved.gib != volume.gib
                         || saved.started < volume.created
-                        || machine.is_some_and(|m| saved.started < m.since))
+                        || machine
+                            .and_then(|m| m.since)
+                            .is_some_and(|stop| saved.started <= stop))
                 {
                     return Err(Pause::Held(
                         "A snapshot does not match the stopped host's volume.",
@@ -109,8 +132,9 @@ pub(super) fn read(
     keep: &BTreeSet<String>,
     report: &mut Vec<Value>,
 ) -> Check<BTreeMap<String, Disk>> {
-    let volumes = volumes::read(host, machine)?;
-    let snapshots = kept::read(host.aws, host.region, host.key).map_err(|_| UNCERTAIN)?;
+    let snapshots =
+        kept::inventory(host.aws, host.region, &host.key.project).map_err(|_| UNCERTAIN)?;
+    let volumes = volumes::read(host, machine, &snapshots)?;
     let mut disks = BTreeMap::new();
     let mut source_names = BTreeMap::new();
     for (name, volume) in volumes {
@@ -123,7 +147,10 @@ pub(super) fn read(
             },
         );
     }
-    for saved in snapshots {
+    for (owner, saved) in snapshots {
+        if owner != *host.key {
+            continue;
+        }
         if source_names
             .entry(saved.volume.clone())
             .or_insert_with(|| saved.name.clone())
@@ -140,8 +167,14 @@ pub(super) fn read(
     for (name, disk) in &mut disks {
         // Prune the oldest first. Even an interrupted deletion leaves
         // the newest whole generation until the very last call.
-        disk.copies
-            .sort_by_key(|s| (s.state == "completed", s.end, s.started));
+        disk.copies.sort_by_key(|s| {
+            (
+                s.state == "completed",
+                disk.volume.as_ref().and_then(|v| v.origin.as_ref()) == Some(&s.id),
+                s.end,
+                s.started,
+            )
+        });
         report.push(disk.record(name)?);
     }
     if !keep.iter().all(|name| disks.contains_key(name)) {

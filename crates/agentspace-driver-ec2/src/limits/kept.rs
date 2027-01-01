@@ -91,7 +91,9 @@ fn parse(row: &Value, project: &str) -> Option<(HostKey, Snapshot)> {
     let end = agentspace_state::parse_time(tags.get("agentspace-kept-end")?)?;
     let started = aws_time(row["StartTime"].as_str()?)?;
     let state = row["State"].as_str()?;
-    if !matches!(state, "pending" | "completed" | "error") || started < end {
+    // The release time comes from the laptop, whereas StartTime comes
+    // from EC2. Only EC2 times can establish the order of stop and save.
+    if !matches!(state, "pending" | "completed" | "error") {
         return None;
     }
     Some((
@@ -109,7 +111,7 @@ fn parse(row: &Value, project: &str) -> Option<(HostKey, Snapshot)> {
 }
 
 /// One read per region. A repeated ID or a partial page makes the count unknown.
-pub(super) fn inventory(
+pub fn inventory(
     aws: &dyn Aws,
     region: &str,
     project: &str,

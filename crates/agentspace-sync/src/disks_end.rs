@@ -247,7 +247,12 @@ pub fn check_stopped(host: &Host<'_>, disk: Option<&crate::disks::Disk>) -> Resu
     }
     let machine = machine::stopped(host).map_err(|_| uncertain())?;
     if let Some(disk) = disk {
-        let volumes = volumes::read(host, machine.as_ref()).map_err(|_| uncertain())?;
+        let snapshots = agentspace_driver_ec2::limits::kept::inventory(
+            host.aws,
+            host.region,
+            &host.key.project,
+        )?;
+        let volumes = volumes::read(host, machine.as_ref(), &snapshots).map_err(|_| uncertain())?;
         let found = volumes.get(&disk.name).ok_or_else(uncertain)?;
         if !disk.verified_tags
             || found.id != disk.id

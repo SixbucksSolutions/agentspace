@@ -310,3 +310,116 @@ fn a_failed_snapshot_is_left_until_the_replacement_is_complete() {
     assert!(snapshots[0]["State"] == "error" && snapshots[1]["State"] == "pending");
     w.finish();
 }
+
+#[test]
+fn unrelated_blank_volume_must_not_replace_only_retained_snapshot() {
+    let mut w = World::after_a_return(LINUX_ARM64);
+    let original = w.snapshots.get_mut()[0]["SnapshotId"].clone();
+    // A different volume took the same name, with no source snapshot.
+    // Only the older snapshot still has the retained blocks.
+    w.volumes.get_mut()[0]["SnapshotId"] = json!("");
+    for _ in 0..4 {
+        w.run(End::Released(END), &[SOURCE]);
+        for s in w.snapshots.get_mut().iter_mut() {
+            s["State"] = json!("completed");
+        }
+    }
+    assert!(
+        w.snapshots
+            .borrow()
+            .iter()
+            .any(|s| s["SnapshotId"] == original),
+        "The unrelated disk's new snapshot displaced the sole kept copy"
+    );
+}
+
+#[test]
+fn a_foreign_volume_and_a_local_snapshot_share_the_same_source() {
+    let mut w = World::linux();
+    w.step();
+    w.snapshots.get_mut()[0]["State"] = json!("completed");
+    w.volumes.get_mut()[0]["Tags"][2]["Value"] = json!("other-build");
+    w.now += 600;
+    w.run(End::Released(w.now), &[]);
+    assert_eq!(
+        w.snapshots.borrow().len(),
+        1,
+        "A source claimed by a sibling is ambiguous"
+    );
+}
+
+#[test]
+fn a_siblings_snapshot_has_the_same_volume_as_our_disk() {
+    let mut w = World::linux();
+    w.step();
+    w.snapshots.get_mut()[0]["Tags"][2]["Value"] = json!("other-build");
+    w.run(End::Released(END), &[]);
+    assert!(
+        w.volumes.borrow()[0]["State"] == "available",
+        "A sibling's pending save claims this volume too"
+    );
+}
+
+struct AmbiguousStop<'a>(&'a World, bool);
+impl Aws for AmbiguousStop<'_> {
+    fn call(&self, c: &Call) -> Result<Value, AwsError> {
+        let mut result = self.0.call(c)?;
+        if c.operation == "describe-instances" {
+            let instance = &mut result["Reservations"][0]["Instances"][0];
+            instance["StateTransitionReason"] = json!("");
+            if self.1 {
+                instance["LaunchTime"] = json!("2026-01-01T00:00:01.900Z");
+            }
+        }
+        Ok(result)
+    }
+}
+fn stale_copy(restarted: bool) {
+    let mut w = World::linux();
+    w.step();
+    let saved = &mut w.snapshots.get_mut()[0];
+    saved["State"] = json!("completed");
+    saved["StartTime"] = json!("2026-01-01T00:00:01.100Z");
+    // The fixture's machine really stopped at END + 5 seconds.
+    let ambiguous = AmbiguousStop(&w, restarted);
+    let time = |_: &str| Some(NOW);
+    let host = Host {
+        aws: &ambiguous,
+        ..w.host(&time)
+    };
+    let _ = end(&host, End::Released(END), &names(&[SOURCE]), Mode::Real)
+        .unwrap_or_else(|_| panic!("No report"));
+    assert!(
+        w.volumes.borrow()[0]["State"] == "available",
+        "A snapshot predating stop displaced the source"
+    );
+}
+#[test]
+fn unknown_stop_is_not_launch() {
+    stale_copy(false);
+}
+#[test]
+fn snapshot_before_latest_launch_in_the_same_second() {
+    stale_copy(true);
+}
+
+#[test]
+fn a_snapshot_after_stop_can_precede_the_laptops_release_time() {
+    let mut w = World::linux();
+    w.transition = "User initiated (2025-12-31 23:59:45 GMT)";
+    w.step();
+    let row = &mut w.snapshots.get_mut()[0];
+    row["State"] = json!("completed");
+    row["StartTime"] = json!("2025-12-31T23:59:50Z");
+    assert!(w.step()["state"] == "done");
+}
+
+#[test]
+fn the_same_second_as_stop_is_not_proof_of_a_later_snapshot() {
+    let mut w = World::linux();
+    w.step();
+    let row = &mut w.snapshots.get_mut()[0];
+    row["State"] = json!("completed");
+    row["StartTime"] = json!("2026-01-01T00:00:05Z");
+    assert!(w.step()["state"] == "held");
+}

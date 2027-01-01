@@ -18,7 +18,7 @@ pub(super) struct Machine {
     pub id: String,
     pub root: String,
     pub devices: BTreeMap<String, String>,
-    pub since: i64,
+    pub since: Option<i64>,
 }
 
 pub(super) fn valid_id(text: &str, prefix: &str) -> bool {
@@ -151,11 +151,11 @@ fn read_machine(instance: &Value, id: &str) -> Option<Machine> {
         return None;
     }
     let launched = aws_time(instance["LaunchTime"].as_str()?)?;
-    // EC2 can give an empty reason. When it does give the stop's time,
-    // a snapshot from before that stop cannot stand for the volume.
+    // LaunchTime cannot prove when the machine stopped writing. An
+    // unknown stop still allows an explicit discard, never a replacement.
     let since = match &instance["StateTransitionReason"] {
-        Value::Null => launched,
-        Value::String(s) if s.is_empty() => launched,
+        Value::Null => None,
+        Value::String(s) if s.is_empty() => None,
         Value::String(s) => {
             let (_, stamp) = s.rsplit_once('(')?;
             let utc = stamp.strip_suffix(" GMT)")?.replace(' ', "T");
@@ -163,7 +163,7 @@ fn read_machine(instance: &Value, id: &str) -> Option<Machine> {
             if stopped < launched {
                 return None;
             }
-            stopped
+            Some(stopped)
         }
         _ => return None,
     };

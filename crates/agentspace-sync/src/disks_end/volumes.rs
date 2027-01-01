@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use agentspace_driver_ec2::limits::kept::aws_time;
+use agentspace_driver_ec2::limits::kept::{Snapshot, aws_time};
+use agentspace_hosts::HostKey;
 use agentspace_operator_api::{Call, Output};
 use agentspace_values::{
     FAST_SCRATCH, check_disk_gib, default_host, disk_letter, is_disk_name_form, is_host_name_form,
@@ -23,9 +24,14 @@ pub(super) struct Volume {
     pub gib: i64,
     pub created: i64,
     pub attached: bool,
+    pub origin: Option<String>,
 }
 
-pub(super) fn read(host: &Host<'_>, machine: Option<&Machine>) -> Check<BTreeMap<String, Volume>> {
+pub(super) fn read(
+    host: &Host<'_>,
+    machine: Option<&Machine>,
+    snapshots: &[(HostKey, Snapshot)],
+) -> Check<BTreeMap<String, Volume>> {
     let result = host
         .aws
         .call(&Call {
@@ -56,7 +62,16 @@ pub(super) fn read(host: &Host<'_>, machine: Option<&Machine>) -> Check<BTreeMap
         if !ids.insert(id) {
             return Err(VOLUME);
         }
-        let Some(name) = name_of(host, row)? else {
+        let name = name_of(host, row)?;
+        // A sibling's resource is normally ignored. A single source
+        // claimed on both sides of the host boundary is a contradiction.
+        if snapshots
+            .iter()
+            .any(|(owner, saved)| saved.volume == id && (owner == host.key) != name.is_some())
+        {
+            return Err(TAGS);
+        }
+        let Some(name) = name else {
             continue;
         };
         let created = row["CreateTime"]
@@ -72,6 +87,7 @@ pub(super) fn read(host: &Host<'_>, machine: Option<&Machine>) -> Check<BTreeMap
             gib,
             created,
             attached,
+            origin: row["SnapshotId"].as_str().map(String::from),
         };
         if volumes.insert(name.to_string(), volume).is_some() {
             return Err(Pause::Held("Two volumes have the same disk name."));

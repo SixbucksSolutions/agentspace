@@ -60,6 +60,7 @@ struct World {
     aws_now: Cell<Option<i64>>,
     stack_state: &'static str,
     machine: &'static str,
+    transition: &'static str,
     volumes: RefCell<Vec<Value>>,
     snapshots: RefCell<Vec<Value>>,
     changes: Cell<usize>,
@@ -79,6 +80,7 @@ impl World {
             aws_now: Cell::new(Some(NOW)),
             stack_state: "CREATE_COMPLETE",
             machine: "stopped",
+            transition: "User initiated (2026-01-01 00:00:05 GMT)",
             volumes: RefCell::new(vec![
                 volume(platform, VOLUME, first),
                 volume(platform, SECOND, second),
@@ -152,7 +154,7 @@ impl World {
             "InstanceId":INSTANCE, "State":{"Name":self.machine}, "RootDeviceName":"/dev/sda1",
             "BlockDeviceMappings":mappings, "Placement":{"AvailabilityZone":ZONE},
             "LaunchTime":"2025-12-31T00:00:00+00:00",
-            "StateTransitionReason":"User initiated (2026-01-01 00:00:05 GMT)"
+            "StateTransitionReason":self.transition
         }]}]})
     }
 

@@ -84,10 +84,17 @@ pub fn bring_back(
             if last.state != "completed" {
                 return Err(uncertain());
             }
-            let restore = Restore::kept(&last.id, existing);
-            if let Some(disk) = existing {
-                restore.check(disk)?;
-            }
+            // A second copy can become visible after a successful
+            // return. Match the exact copy within this generation.
+            let restore = if let Some(disk) = existing {
+                rows.iter()
+                    .filter(|s| s.end == last.end && s.state == "completed")
+                    .map(|s| Restore::kept(&s.id, existing))
+                    .find(|restore| restore.check(disk).is_ok())
+                    .ok_or_else(uncertain)?
+            } else {
+                Restore::kept(&last.id, None)
+            };
             (Some(restore), None)
         };
         plan.push((Asked { name, gib }, restore, original));

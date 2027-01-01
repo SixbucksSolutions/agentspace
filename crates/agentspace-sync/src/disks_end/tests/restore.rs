@@ -180,3 +180,14 @@ fn a_lease_during_a_pending_save_takes_the_original_volume() {
     assert!(w.volumes.borrow()[0]["State"] == "in-use");
     assert_eq!(w.volumes.borrow().len(), 2);
 }
+
+#[test]
+fn prior_return_survives_a_late_visible_duplicate() {
+    let mut w = World::ready_for_return(LINUX_ARM64);
+    w.new_lease(None);
+    let mut duplicate = w.snapshots.get_mut()[0].clone();
+    duplicate["SnapshotId"] = json!(format!("snap-{:017x}", 18));
+    duplicate["StartTime"] = json!("2026-01-01T00:01:02Z");
+    w.snapshots.get_mut().push(duplicate);
+    w.new_lease(None);
+}
