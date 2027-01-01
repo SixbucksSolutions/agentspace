@@ -252,52 +252,82 @@ fn attach(host: &Host<'_>, machine: &Machine, id: &str, size: i64) -> Result<(),
     finish(host, machine, id, Some(size))
 }
 
-/// Wait for the same attachment, not just any mapping at the root name.
-fn attached(host: &Host<'_>, machine: &Machine, id: &str) -> Result<Option<Mapping>, Failure> {
+/// Either EC2 view can lead. A missing row or a transitional state is
+/// inconclusive. A different owner or attachment target is a conflict.
+pub(super) fn checked_volume(
+    host: &Host<'_>,
+    machine: &Machine,
+    id: &str,
+) -> Result<Option<Volume>, Failure> {
+    let Some(disk) = volume(host, id)? else {
+        return Ok(None);
+    };
+    if !disk.standard
+        || disk.zone != machine.zone
+        || disk
+            .machine
+            .as_ref()
+            .is_some_and(|owner| owner != &machine.id)
+        || disk.attachments.len() > 1
+        || disk
+            .attachments
+            .iter()
+            .any(|link| link.machine != machine.id || link.device != machine.root_name)
+    {
+        return Err(fail(CHANGED));
+    }
+    Ok(Some(disk))
+}
+
+pub(super) fn agrees(disk: &Volume, root: &Mapping) -> bool {
+    disk.id == root.id
+        && disk.state == "in-use"
+        && root.status == "attached"
+        && matches!(disk.attachments.as_slice(), [link] if link.status == "attached" && link.attached == root.attached)
+}
+
+fn mapping(host: &Host<'_>, machine: &Machine, id: &str) -> Result<Option<Mapping>, Failure> {
     let now = inspect(host)?;
     if now.state != "stopped"
         || now.id != machine.id
         || now.launch != machine.launch
         || now.root_name != machine.root_name
         || now.zone != machine.zone
+        || now.root.as_ref().is_some_and(|root| root.id != id)
     {
         return Err(fail(CHANGED));
     }
-    match now.root {
-        None => Ok(None),
-        Some(root) if root.id != id => Err(fail(CHANGED)),
-        Some(root) if root.status == "attached" => Ok(Some(root)),
-        Some(root) if root.status == "attaching" => Ok(None),
-        Some(_) => Err(fail(CHANGED)),
+    Ok(now.root)
+}
+
+fn attached(
+    host: &Host<'_>,
+    machine: &Machine,
+    id: &str,
+    size: Option<i64>,
+) -> Result<Option<Mapping>, Failure> {
+    let root = mapping(host, machine, id)?;
+    let Some(disk) = checked_volume(host, machine, id)? else {
+        return Ok(None);
+    };
+    if size.is_some_and(|expected| disk.size != expected) {
+        return Err(fail(CHANGED));
     }
+    Ok(root.filter(|root| disk.machine.is_some() && agrees(&disk, root)))
 }
 
 fn finish(host: &Host<'_>, machine: &Machine, id: &str, size: Option<i64>) -> Result<(), Failure> {
     let root = wait("The boot volume did not finish attaching.", || {
-        attached(host, machine, id)
+        let Some(root) = attached(host, machine, id, size)? else {
+            return Ok(None);
+        };
+        // The attribute write addresses a device, so verify its mapping last.
+        Ok(mapping(host, machine, id)?.filter(|seen| seen == &root))
     })?;
-    let disk = volume(host, id)?.ok_or_else(|| fail(CHANGED))?;
-    let [link] = disk.attachments.as_slice() else {
-        return Err(fail(CHANGED));
-    };
-    if !belongs(&disk, machine)
-        || disk.id != id
-        || size.is_some_and(|expected| disk.size != expected)
-        || disk.state != "in-use"
-        || link.machine != machine.id
-        || link.device != machine.root_name
-        || link.status != "attached"
-        || link.attached != root.attached
-    {
-        return Err(fail(CHANGED));
-    }
     if root.delete_on_termination {
         return Ok(());
     }
     let change = json!([{"DeviceName":machine.root_name, "Ebs":{"DeleteOnTermination":true}}]);
-    if attached(host, machine, id)?.as_ref() != Some(&root) {
-        return Err(fail(CHANGED));
-    }
     host.aws
         .call(&Call {
             region: host.region,
@@ -313,7 +343,9 @@ fn finish(host: &Host<'_>, machine: &Machine, id: &str, size: Option<i64>) -> Re
         })
         .map_err(|_| fail(SETTING))?;
     wait(SETTING, || {
-        let seen = attached(host, machine, id)?.ok_or_else(|| fail(CHANGED))?;
+        let Some(seen) = attached(host, machine, id, size)? else {
+            return Ok(None);
+        };
         if seen.attached != root.attached {
             return Err(fail(CHANGED));
         }

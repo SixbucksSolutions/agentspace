@@ -102,24 +102,24 @@ fn same(host: &Host<'_>, machine: &Machine) -> Check<()> {
 }
 
 pub(super) fn attached(host: &Host<'_>, m: &Machine, root: &Mapping) -> Check<Volume> {
-    let disk = volume(host, &root.id)
-        .map_err(|_| UNKNOWN)?
-        .ok_or(UNKNOWN)?;
-    let [link] = disk.attachments.as_slice() else {
-        return Err(UNKNOWN);
-    };
-    if !disk.standard
-        || disk.zone != m.zone
-        || disk.state != "in-use"
-        || disk.machine.as_ref().is_some_and(|id| id != &m.id)
-        || link.machine != m.id
-        || link.device != m.root_name
-        || link.status != "attached"
-        || link.attached != root.attached
-    {
-        return Err(UNKNOWN);
+    read_attachment(host, m, root, false)
+}
+
+fn read_attachment(host: &Host<'_>, m: &Machine, root: &Mapping, tagged: bool) -> Check<Volume> {
+    for attempt in 0..60 {
+        // The caller uses this exact mapping for snapshot age and cleanup.
+        if attempt != 0 && inspect(host).map_err(|_| UNKNOWN)? != *m {
+            return Err(CHANGED);
+        }
+        if let Some(disk) = restore::checked_volume(host, m, &root.id).map_err(|_| UNKNOWN)?
+            && (!tagged || disk.machine.is_some())
+            && restore::agrees(&disk, root)
+        {
+            return Ok(disk);
+        }
+        restore::pause();
     }
-    Ok(disk)
+    Err(UNKNOWN)
 }
 
 fn save(host: &Host<'_>, m: &Machine, disk: &Volume) -> Check<()> {
@@ -208,7 +208,7 @@ fn detach(
         )
         .map_err(|_| UNKNOWN)?;
     }
-    let fresh = attached(host, m, m.root.as_ref().ok_or(UNKNOWN)?)?;
+    let fresh = read_attachment(host, m, m.root.as_ref().ok_or(UNKNOWN)?, true)?;
     if fresh.machine.as_ref() != Some(&m.id)
         || fresh.size != saved.size
         || inventory(host).map_err(|_| SNAP)?.as_slice() != std::slice::from_ref(saved)
@@ -239,19 +239,22 @@ fn after_detach(host: &Host<'_>, m: &Machine, disk: &Volume) -> Check<()> {
         if now.state != "stopped" || now.root_name != m.root_name || now.zone != m.zone {
             return Err(CHANGED);
         }
-        if now.root.is_none() {
+        if now.root.as_ref().is_some_and(|r| r.id != disk.id) {
+            return Err(CHANGED);
+        }
+        let source = restore::checked_volume(host, m, &disk.id).map_err(|_| UNKNOWN)?;
+        if now.root.is_none()
+            && let Some(source) = source
+            && source.state == "available"
+            && source.attachments.is_empty()
+            && source.machine.is_some()
+            && source.size == disk.size
+        {
             if now.launch == m.launch {
                 return Ok(());
             }
-            let source = volume(host, &disk.id)
-                .map_err(|_| UNKNOWN)?
-                .ok_or(UNKNOWN)?;
-            if source.state == "available" {
-                restore::rescue(host, &now, disk)
-                    .map_err(|_| "The changed boot disk needs reattachment.")?;
-                return Err(CHANGED);
-            }
-        } else if now.root.as_ref().is_some_and(|r| r.id != disk.id) {
+            restore::rescue(host, &now, disk)
+                .map_err(|_| "The changed boot disk needs reattachment.")?;
             return Err(CHANGED);
         }
         restore::pause();
