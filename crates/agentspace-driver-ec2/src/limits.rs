@@ -57,6 +57,26 @@ pub fn data_disks(
     registry: &Hosts,
     project: &str,
 ) -> Result<Vec<DataDisk>, Failure> {
+    Ok(disk_inventory(aws, registry, project)?
+        .into_iter()
+        .map(|(disk, _)| disk)
+        .collect())
+}
+
+/// What was observed for a logical disk. A completed snapshot can coexist
+/// with its volume, in which case the volume is what the project sees.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Storage {
+    There { created: Option<i64> },
+    Snapshot { end: i64, complete: bool },
+}
+
+/// The inventory behind both the disk limit and project show (D265 H18, H22).
+pub fn disk_inventory(
+    aws: &dyn agentspace_operator_api::Aws,
+    registry: &Hosts,
+    project: &str,
+) -> Result<Vec<(DataDisk, Storage)>, Failure> {
     use agentspace_operator_api::{Call, Output};
     use std::collections::BTreeSet;
     let regions: BTreeSet<_> = registry
@@ -89,27 +109,46 @@ pub fn data_disks(
                         return Err(inventory_error());
                     }
                 }
-                disks.push(disk);
+                let created = volume["CreateTime"].as_str().and_then(kept::aws_time);
+                disks.push((disk, Storage::There { created }));
             }
         }
         // H22 charges for a disk once, even while both forms exist or
         // a replacement snapshot is pending. A grow can only increase it.
         for (key, saved) in saved {
             let gib = u64::try_from(saved.gib).map_err(|_| inventory_error())?;
-            if let Some(existing) = disks.iter_mut().find(|d| {
+            let complete = saved.state == "completed";
+            let form = Storage::Snapshot {
+                end: saved.end,
+                complete,
+            };
+            if let Some((existing, storage)) = disks.iter_mut().find(|(d, _)| {
                 d.platform == key.platform
                     && d.host == key.host
                     && (d.name == saved.name || d.new_name.as_ref() == Some(&saved.name))
             }) {
                 existing.gib = existing.gib.max(gib);
+                // As in bring_back, only the latest generation can return.
+                // One completed copy of that generation suffices.
+                if let Storage::Snapshot {
+                    end,
+                    complete: known,
+                } = *storage
+                    && (saved.end, complete) > (end, known)
+                {
+                    *storage = form;
+                }
             } else {
-                disks.push(DataDisk {
-                    platform: key.platform,
-                    host: key.host,
-                    name: saved.name,
-                    new_name: None,
-                    gib,
-                });
+                disks.push((
+                    DataDisk {
+                        platform: key.platform,
+                        host: key.host,
+                        name: saved.name,
+                        new_name: None,
+                        gib,
+                    },
+                    form,
+                ));
             }
         }
     }

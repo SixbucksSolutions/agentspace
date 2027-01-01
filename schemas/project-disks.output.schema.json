@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/v3/project-disks.output.schema.json",
+  "title": "Project disk terms (contract v3, D265 H19)",
+  "description": "The terms for new leases and those each live lease already holds.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["project", "end_with_lease", "applies_to", "leases"],
+  "properties": {
+    "project": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\\n)" },
+    "end_with_lease": { "type": "boolean" },
+    "applies_to": { "const": "new_leases" },
+    "leases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "host", "platform", "state", "end_with_lease"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$(?!\\n)" },
+          "host": { "type": "string", "pattern": "^(?=[a-z0-9-]{3,30}$)[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)" },
+          "platform": { "type": "string", "pattern": "^[a-z0-9]+/[a-z0-9]+$(?!\\n)" },
+          "state": { "enum": ["ready", "pending"] },
+          "end_with_lease": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

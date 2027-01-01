@@ -60,6 +60,7 @@ const SCRIPT: &str = "@echo off\r\n\
     shift\r\n\
     goto argument\r\n\
     :recorded\r\n\
+    if exist \"%D%inventory.json\" (type \"%D%inventory.json\" & exit /b 0)\r\n\
     echo {\"UserId\":\"AIDAEXAMPLE\",\"Account\":\"111122223333\"}\r\n\
     if exist \"%D%say.txt\" type \"%D%say.txt\" 1>&2\r\n\
     set \"VERB=exit\"\r\n\

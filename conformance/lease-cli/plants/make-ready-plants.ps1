@@ -150,13 +150,13 @@ l.project == key.project && is_live(l, now)
   rr10 = @{
     File = 'crates/agentspace-cli/src/parse.rs'
     Old = @'
-        Sub::Release => &[YES],
+        Sub::Release => &[YES, RETAIN, SILENT_HOUR],
         Sub::Resize => &["size", MEMORY, GPU, NVME, OLD_NVME, WAIT, YES],
         Sub::Renew => &["ttl"],
         Sub::List => &["project", "state", "all"],
 '@
     New = @'
-        Sub::Release => &[YES, WAIT],
+        Sub::Release => &[YES, RETAIN, SILENT_HOUR, WAIT],
         Sub::Resize => &["size", MEMORY, GPU, NVME, OLD_NVME, WAIT, YES],
         Sub::Renew => &["ttl", WAIT],
         Sub::List => &["project", "state", "all", WAIT],
@@ -179,13 +179,13 @@ l.project == key.project && is_live(l, now)
   rr12 = @{
     File = 'crates/agentspace-cli/src/commands/create.rs'
     Old = @'
-    let pending = doc.get("state").and_then(Value::as_str) == Some("pending");
+    if let (Some(begun), Some(checked)) = (begun, checked)
 '@
     New = @'
-    let pending = doc.get("state").and_then(Value::as_str) == Some("pending");
-    if !pending {
+    if begun.is_some() && doc["state"] != "pending" {
         (world.sleep)(std::time::Duration::from_secs(wait_bound(world) as u64));
     }
+    if let (Some(begun), Some(checked)) = (begun, checked)
 '@
     Fault = 'A create --wait answered ready or unsatisfiable waits the bound before it prints'
   }
@@ -193,10 +193,10 @@ l.project == key.project && is_live(l, now)
     File = 'crates/agentspace-cli/src/commands/create.rs'
     Old = @'
     let begun = flag(cmd, WAIT).map(|_| (world.now)());
-    let (doc, checked) = create_once(cmd, world, reader)?;
+    let (mut doc, checked, disks_end) = create_once(cmd, world, reader)?;
 '@
     New = @'
-    let (doc, checked) = create_once(cmd, world, reader)?;
+    let (mut doc, checked, disks_end) = create_once(cmd, world, reader)?;
     let begun = flag(cmd, WAIT).map(|_| (world.now)());
 '@
     Fault = 'create --wait counts its bound from the end of its create, not from the command''s start'

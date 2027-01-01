@@ -1,16 +1,17 @@
 //! `release` (lease-api.md, `agentspace lease release`; driver.md, Release a lease; docs/state.md,
 //! Release, and what it leaves).
 
+use super::release_disks as disks;
+
 use agentspace_driver_api::LeaseRef;
 use agentspace_hosts::{HostKey, lease_key, lease_on_host};
 use agentspace_state::{
-    NotValid, Record, StoreError, format_time, is_live, lease_document, lock, read, serialize,
-    write,
+    NotValid, Record, StoreError, is_live, lease_document, lock, read, serialize, write,
 };
 use serde_json::Value;
 
 use super::support::{
-    Purpose, check_scope, confirm_stop, context, driver_failure, failed, find_lease, keep_stable,
+    Purpose, confirm_stop, context, driver_failure, failed, find_lease, keep_stable,
     lease_document_is_valid, lease_id, not_valid_document, paths, state_dir, store_error,
     stored_driver,
 };
@@ -25,6 +26,8 @@ pub fn release(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErr
 /// expired (lease-api.md, The sign-in check): the records under the lock (or no home), `not_found`,
 /// and then by the stored state, as lease-api.md's table says:
 /// - `unsatisfiable`: nothing changes, and the lease is printed as it is.
+/// - A release by the keeper or an expired sign-in leaves the disk decision
+///   open until expiry. Only an explicit release before then can replace it.
 /// - `pending` with no driver stored: the record is written `released`; no driver is asked and no
 ///   file is touched.
 /// - `pending` that carries a driver, `ready` (which includes `expired`) and `released`: the
@@ -37,7 +40,13 @@ pub fn release(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErr
 pub fn release_id(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Value, LeaseError> {
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Release)?;
-    check_scope(cmd, dir, id)?;
+    super::support::check_scope(cmd, dir, id)?;
+    // Only the locked read below decides whether this lease exists and belongs
+    // to the caller. A concurrent writer may still be publishing the record.
+    let seen = read(dir).ok().and_then(|file| {
+        let index = find_lease(&file.leases, id, cmd.asked_by.as_ref()).ok()?;
+        disks::observe(world, paths.home(), &file.leases[index], cmd)
+    });
     let held = lock(dir).map_err(store_error)?;
     // The clock is read once the lock is held, never before a wait on it.
     let now = (world.now)();
@@ -45,15 +54,17 @@ pub fn release_id(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Va
     let index = find_lease(&file.leases, id, cmd.asked_by.as_ref())?;
     let record = &file.leases[index];
 
+    let key = lease_key(record);
+    let inventory = seen
+        .as_ref()
+        .filter(|(k, _)| k == &key)
+        .map(|(_, rows)| rows.as_slice());
     let mut next = file.clone();
+    let reversed = disks::protect(&mut next.leases, &key, now);
     let changed = match record.state.as_str() {
-        "unsatisfiable" | "released" => false,
-        "pending" | "ready" => {
-            let r = &mut next.leases[index];
-            r.state = "released".to_owned();
-            r.released_at = Some(format_time(now));
-            r.ssh = None;
-            true
+        "unsatisfiable" => false,
+        "pending" | "ready" | "released" => {
+            disks::choose(cmd, &mut next.leases[index], inventory, now)?
         }
         // The schema allows no other stored state.
         _ => {
@@ -63,7 +74,9 @@ pub fn release_id(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Va
             ));
         }
     };
-    let key = lease_key(record);
+    if changed && reversed {
+        next.leases[index].disks_end = false;
+    }
     let allow_stop = record.state != "unsatisfiable" && may_stop(cmd, &key, &next.leases, now)?;
     // The change and its document are checked before anything changes, so a failed check changes
     // nothing: the records' own check first, as `create` and `renew` do.
@@ -90,7 +103,7 @@ pub fn release_id(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Va
     // and errors, step 5). A later release of the `released` lease, with the home set, removes
     // what is left.
     let driver = driver.filter(|_| record.state != "pending" || paths.has_home());
-    if let Some(driver) = driver {
+    let cleanup = if let Some(driver) = driver {
         let ctx = context(world, &paths, Sub::Release, Purpose::Release)?;
         let lease = LeaseRef {
             id,
@@ -101,9 +114,19 @@ pub fn release_id(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Va
         driver
             .check_release(&ctx, &lease)
             .map_err(|f| driver_failure(cmd, &f))?;
-        if changed {
-            write(dir, &next, &held).map_err(store_error)?;
+        Some((driver, ctx, lease))
+    } else {
+        None
+    };
+    if changed {
+        write(dir, &next, &held).map_err(store_error)?;
+        if reversed {
+            disks::clock_notice(world);
         }
+    }
+    let saved = if changed { &next } else { &file };
+    disks::announce(world, cmd, &saved.leases, index, now, inventory, changed);
+    if let Some((driver, ctx, lease)) = cleanup {
         // From v1.0-T00, for a lease stored `ready` or `released`, once the record is `released`
         // and before the driver ends its connections and deletes its alias file: the project's
         // stable alias for the platform, so it moves to another `ready` lease, or goes, while this
@@ -128,8 +151,6 @@ pub fn release_id(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Va
             driver.release_without_stop(&ctx, &lease)
         }
         .map_err(|f| driver_failure(cmd, &f))?;
-    } else if changed {
-        write(dir, &next, &held).map_err(store_error)?;
     }
     drop(held);
     Ok(doc)

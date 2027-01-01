@@ -653,10 +653,10 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<state folder>\leases.json.<hex>.tmp` | The state file's temporary file | The same | None | At once |
 | `<state folder>\release.log` | [The release log](#the-release-log) (D59, D63; pin P16; architect, 2026-11-21, for v0.08-T01) | The EC2 driver's `release`, from v1.08 `agentspace-operator down -Unleased` (D175 K14, #0478), and from v1.20 `agentspace-operator provision` once its run has ended (D252 A9, #0681); each appends to it through the driver's one writer, and nobody else writes it | People | Never |
 | `%USERPROFILE%\.agentspace\hosts.json` | [The host registry](#the-host-registry) (D45) | The driver, in `create` and in `get` through `check_pending`; `provision`, which from v0.10 also records `last_success_at` at the end of a run that succeeded (D77; architect, 2026-11-24, for v0.10-T01, pin P23); an operator command that caches a host's instance ID; every `deploy` that names or implies a host, `provision`'s deploy step included, which records `instance_type` (D67, D71); the ProxyCommand, only a missing `instance_id`; from v0.12-T06 `retire`, which removes a record's `instance_type` and then the record (D104) | The driver; the operator's commands; the ProxyCommand, without its lock but for that write; the keeper, read-only and without its lock; the guard, read-only and without its lock (architect, 2026-11-21, for v0.08-T01, pin P18). Never `list`, `renew` or `release` | Never; a record, by `retire` alone |
-| `%USERPROFILE%\.agentspace\hosts.lock` | [The host registry lock](#the-host-registry-lock) | Every writer of `hosts.json`; From v1.13 `agentspace project create` and from v1.24 `project limits`, for `projects.json` | None; it is held, not read | Never |
+| `%USERPROFILE%\.agentspace\hosts.lock` | [The host registry lock](#the-host-registry-lock) | Every writer of `hosts.json`; From v1.13 `agentspace project create` and from v1.24 `project limits` and from v1.25 `project disks`, for `projects.json` | None; it is held, not read | Never |
 | `%USERPROFILE%\.agentspace\hosts.json.<hex>.tmp` | The host registry's temporary file | The same | None | At once |
-| `%USERPROFILE%\.agentspace\projects.json` | [The project list](#the-project-list) (D54) | From v1.13 `agentspace project create`, which adds an entry and changes none (D191 P2); From v1.24 `project limits` on Terry's word | The driver and project commands for limits, and `provision` for a new host (D91); from v1.10 `github-token`, for the project's `repository`; from v1.13 `agentspace project create` | Never |
-| `%USERPROFILE%\.agentspace\projects.json.<hex>.tmp` | Its temporary file, from v1.13 | `agentspace project create` and `project limits` | None | At once |
+| `%USERPROFILE%\.agentspace\projects.json` | [The project list](#the-project-list) (D54) | From v1.13 `agentspace project create`, which adds an entry and changes none (D191 P2); From v1.24 `project limits` on Terry's word and from v1.25 `project disks` with confirmation | The driver and project commands for limits, and `provision` for a new host (D91); from v1.10 `github-token`, for the project's `repository`; from v1.13 `agentspace project create` | Never |
+| `%USERPROFILE%\.agentspace\projects.json.<hex>.tmp` | Its temporary file, from v1.13 | `agentspace project create`, `project limits` and `project disks` | None | At once |
 | `limit-requests.json` in the state folder | [The project list](#the-project-list) | The driver, `project limits` and the keeper | The same three | Never |
 | `%USERPROFILE%\.agentspace\regions.json` | [The regions file](#the-regions-file) (D183 R3, D184 L4), from v1.11 | `agentspace-operator region -Set`, which writes `current` alone, and `network`, which adds its region's network; `scripts/set-v111-us-east-2-zones.ps1`, once, for `us-east-2`'s network made before v1.11 | `region`; `network`; from E1.11-T01-S03 a stack deploy that creates a host, for the current region and its network | Never |
 | `%USERPROFILE%\.agentspace\regions.json.<hex>.tmp` | Its temporary file | Its writers | None | At once |
@@ -2485,7 +2485,12 @@ the schema disagree, both are wrong and MUST be fixed together.
 keeper, who makes any other change on Terry's word** (D191 P1, P2, P5, replacing the yes from Terry
 that D54 and D91 had each entry and platform take). Adding a project takes no yes. From v1.24 `agentspace project limits` also writes it, holding the same
 lock from the read through validation and atomic replacement, changing only named
-limits of one existing entry. **`agentspace project create`**
+limits of one existing entry. From v1.25 [`agentspace project disks`](lease-api.md#agentspace-project-disks)
+MUST hold the lease lock and then the host registry lock through the read, validation and atomic
+replacement. Only a confirmed change MAY set `disks_end` to true or remove it on one listed project.
+It MUST NOT rewrite existing leases. A repeat leaves the file unchanged.
+
+**`agentspace project create`**
 ([lease-api.md](lease-api.md#agentspace-project-create)):
 - **MUST hold [the host registry lock](#the-host-registry-lock)** from before it reads the file until
   after the rename, for a project that is listed already too, and MUST let it go before the project's
@@ -2527,7 +2532,8 @@ entry like any project's, which Terry's `scripts\retire-v10-box-record.ps1` adds
   member table, and each approval's `platform` before its `approved`.
 
 **Who reads it, and when:** the driver for limits in every placement from v1.24,
-`project limits` and `project show` for the effective figures, and the driver in
+`project limits` and `project show` for the effective figures, `project disks` and
+`project show` for the terms on new leases, and the driver in
 `get`'s `check_pending` and `provision` for platform approval when making a host
 ([driver.md](driver.md#where-it-places-a-lease); [operator.md](operator.md#provision)), and from
 v0.12 for a project with no record on the lease's platform, or the run's (D91). A reader

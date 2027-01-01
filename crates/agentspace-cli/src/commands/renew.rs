@@ -133,9 +133,10 @@ pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
             Err(error)
         }
     };
-    // After the stable alias, so that its warning is the first of two.
-    if renewed.is_ok() {
+    // The stable alias warning still comes before the reach warning and disk notice.
+    if let Ok(doc) = &renewed {
         super::reach::reach(Sub::Renew, &next.leases[index], world);
+        super::disk_notice::notice(record.disks_end, doc);
     }
     renewed
 }

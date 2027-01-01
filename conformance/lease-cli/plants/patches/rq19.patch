@@ -10,5 +10,5 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
 +            name_host(world, &paths, dir, record);
 +        }
      }
-     Ok((doc, checked))
+     Ok((doc, checked, disks_end))
  }

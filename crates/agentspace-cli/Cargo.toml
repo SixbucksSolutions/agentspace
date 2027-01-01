@@ -42,6 +42,8 @@ agentspace-push = { path = "../agentspace-push" }
 agentspace-run = { path = "../agentspace-run" }
 agentspace-state = { path = "../agentspace-state" }
 agentspace-values = { path = "../agentspace-values" }
+# The laptop's offset at the disk deadline, including daylight saving changes.
+agentspace-zone = { path = "../agentspace-zone" }
 # The OS's random source, for a new lease ID (the architect's conditions on the seam, 2026-11-19).
 # The version already in Cargo.lock.
 getrandom = { version = "=0.4.4", default-features = false }

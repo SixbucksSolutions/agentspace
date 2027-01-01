@@ -23,5 +23,5 @@ index 9a6284f..8f68f77 100644
 +        name_within(&host, world.var, BOUND)
 +            .map_err(|why| failed(Sub::Create, &create_warning(why)))?;
      }
-     Ok((doc, checked))
+     Ok((doc, checked, disks_end))
  }

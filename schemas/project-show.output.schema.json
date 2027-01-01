@@ -5,9 +5,10 @@
   "description": "The limits, usage, hosts, live leases, data disks and copies that agentspace project show reports for one project. Unavailable AWS observations and totals that depend on them are marked unknown.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["project", "limits", "used", "hosts", "leases", "disks", "copies"],
+  "required": ["project", "end_with_lease", "limits", "used", "hosts", "leases", "disks", "copies"],
   "properties": {
     "project": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\\n)" },
+    "end_with_lease": { "type": "boolean" },
     "limits": { "$ref": "#/$defs/limits" },
     "used": {
       "type": "object",
@@ -81,11 +82,13 @@
     "disk": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["host", "platform", "name", "gib"],
+      "required": ["host", "platform", "name", "gib", "storage", "ends_at"],
       "properties": {
         "host": { "$ref": "#/$defs/hostname" },
         "platform": { "$ref": "#/$defs/platform" },
         "name": { "$ref": "#/$defs/diskName" },
+        "storage": { "enum": ["there", "kept", "unknown"] },
+        "ends_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "enum": ["stays", "unknown"] }] },
         "gib": { "type": "integer", "minimum": 1 }
       }
     },

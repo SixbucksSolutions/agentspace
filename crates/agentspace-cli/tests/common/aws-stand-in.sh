@@ -7,6 +7,10 @@ d=$(dirname "$0")
 echo started >>"$d/starts.txt"
 : >"$d/args.txt"
 for a in "$@"; do printf '%s\n' "$a" >>"$d/args.txt"; done
+if [ -f "$d/inventory.json" ]; then
+  cat "$d/inventory.json"
+  exit 0
+fi
 echo '{"UserId":"AIDAEXAMPLE","Account":"111122223333"}'
 [ -f "$d/say.txt" ] && cat "$d/say.txt" >&2
 verb='exit'

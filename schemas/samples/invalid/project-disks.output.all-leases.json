@@ -1,0 +1,6 @@
+{
+  "project": "demo",
+  "end_with_lease": true,
+  "applies_to": "all_leases",
+  "leases": []
+}

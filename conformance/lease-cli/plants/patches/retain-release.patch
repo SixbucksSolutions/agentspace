@@ -1,0 +1,9 @@
+diff --git a/crates/agentspace-cli/src/commands/release_disks.rs b/crates/agentspace-cli/src/commands/release_disks.rs
+--- a/crates/agentspace-cli/src/commands/release_disks.rs
++++ b/crates/agentspace-cli/src/commands/release_disks.rs
+@@ -118,4 +118,5 @@
+     if !expired && !ordinary_pending {
+         record.retain = names(cmd, &lease_key(record), disks)?;
++        record.retain.clear();
+     }
+     record.silent = silent;

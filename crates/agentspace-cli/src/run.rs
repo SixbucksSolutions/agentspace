@@ -360,6 +360,11 @@ fn recorded_change(outcome: &Outcome) -> Option<String> {
         Sub::Resize => "replaced",
         Sub::Touch => "touched",
         Sub::Get | Sub::List | Sub::ProjectShow | Sub::CopyList => return None,
+        Sub::ProjectDisks => {
+            return Some(
+                "The document could not be written. Run 'agentspace project disks <project>' without flags to check the disk terms.".to_owned(),
+            );
+        }
         Sub::ProjectLimits => {
             return Some(
                 "The document could not be written. Run 'agentspace project limits <project>' \

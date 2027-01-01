@@ -92,7 +92,8 @@ Before sending
   The caller MUST substitute its own project and check the hostname, for
   example with agentspace project show demo. A typo creates a separate,
   empty host. An accidental lease SHOULD be released at once. The host's
-  disks still cost money until removal or retirement.
+  boot disk still costs money until retirement. A project whose data
+  disks end with its leases MUST name each disk to keep at release.
 
   --project <name>      Required on the laptop. A host knows its own project.
                         1 to 32 ASCII letters, digits or interior hyphens.
@@ -245,8 +246,10 @@ Data disks
   Every lease SHOULD name the disks its work needs. A disk request starts
   pending and reaches ready only with the disks mounted. A fifth disk gives
   unsupported_disk. Leases on the same host share a disk by name. Disks
-  stay even when omitted. A typo can make another paid disk. A project
-  SHOULD save the reusable lease line in its AGENTS.md.
+  stay during a hold even when omitted. A typo can make another paid disk.
+  On terms that end disks with the last lease, a project MUST name each
+  disk to keep with --retain-data-dir at release, before expiry. A project
+  SHOULD save both the lease and release lines in its AGENTS.md.
 
   A Linux name has 3 to 40 letters, digits and single interior hyphens,
   stored in lowercase. It MUST have at least two words. At least one MUST
@@ -266,7 +269,7 @@ Data disks
   To add or grow a disk during work a caller SHOULD take a second lease
   at the same size and memory with the new disk request. A renew cannot
   do it. The first lease MUST NOT be released until the second is ready.
-  Both SHOULD be released when done. Only removal needs Terry's word.
+  Both SHOULD be released when done. Either release can keep a disk.
 
 Linux storage
   A 12 GiB boot disk has about 5 GiB free and reserves 256 MiB for root.
@@ -430,13 +433,16 @@ A ready lease past expires_at needs replacement. For sign_in_expired see
 agentspace lease --help.
 ";
 
-pub const RELEASE: &str = r"Usage: agentspace lease release <id> [--yes]
+pub const RELEASE: &str = r"Usage: agentspace lease release <id> [--retain-data-dir <name>]... [--yes]
 
 Give back a lease. The last release can end your session.
 RFC 2119 keywords apply.
 
 Arguments and options
   <id>        Lease UUIDv4 in either case
+  --retain-data-dir <name>
+              Keep this data disk. Repeat for each disk to keep. Windows
+              accepts a drive letter with or without a colon, such as D:.
   --yes       A caller on the same host MUST give this when no other ready
               lease there is unexpired. A pending lease is insufficient.
   -h, --help  Print this help and exit
@@ -444,11 +450,18 @@ Arguments and options
 Examples
   agentspace lease release <id>
   agentspace lease release <id> --yes
+  agentspace lease release <id> --retain-data-dir demo-git-repo
+
+On terms that end disks with the last lease, each disk that no release
+keeps is deleted. Expiry keeps none. After an idle release, the project
+can still name disks by releasing again before expiry. A missing disk
+name leaves the lease unchanged. If AWS cannot check, release records
+the names anyway and warns. On older terms every data disk stays.
 
 A holder SHOULD release an unused lease promptly instead of paying until
 expiry or idle release. Sessions SHOULD push or save needed work before
 the last release. The stop ends sessions and erases fast scratch. A new
-lease restarts the host with its persistent disks and sign-ins.
+lease restarts the host with its kept disks and sign-ins.
 
 The last release asks for a stop of that host alone and returns without
 waiting. The stop proceeds only without a live lease. A new lease prevents
@@ -462,8 +475,8 @@ Certificates stay valid to their own expiry.
 Release removes the local key, certificate and alias. A user SHOULD remove
 a desktop profile tied to that lease and keep one using the stable name.
 
-Exit 0 prints JSON. An expired lease can be released. Repeating release on a
-released or unsatisfiable lease preserves its record. A locked file can
+Exit 0 prints JSON. An expired lease can be released. Apart from the idle
+case, repeating release preserves the recorded choice. A locked file can
 delay cleanup by 10 seconds. If deletion still fails, the lease is released
 and the caller SHOULD repeat the command to finish cleanup. Exit 2 means
 invalid input or missing consent and 3 an unknown lease.
@@ -499,12 +512,14 @@ Subcommands
   create      Register a project and arrange its GitHub sign-in
   show        See limits, use, hosts, leases, data disks and copies
   limits      Read or change the five limits
+  disks       Read or change disk terms for new leases
   -h, --help  Print this help and exit
 
 Examples
   agentspace project create demo --repository team/demo
   agentspace project show demo
   agentspace project limits demo
+  agentspace project disks demo
 
 Exit 0 prints JSON. Errors go to stderr. Exit 1 means internal failure,
 2 invalid input or refused values and 3 unknown project or forbidden request.
@@ -568,10 +583,11 @@ First host
   the home folder on either system. Claude Code needs no hand sign-in.
   Terry signs Codex in once per host. See agentspace guide codex.
 
-  While working, lease touch and renew cover proof and expiry. After
-  release the same name reuses the checkout and sign-ins. The project
-  SHOULD ask for retirement when finished with the host. The steps before
-  retirement are in agentspace guide.
+  New projects have disks that end with the lease. To keep the checkout
+  above, the project MUST name its disk when releasing the lease.
+    agentspace lease release <id> --retain-data-dir demo-git-repo
+  Expiry can erase the disk. The project SHOULD ask for retirement when
+  finished with the host. See agentspace guide for the steps.
 "#;
 
 pub const PROJECT_LIMITS: &str = r"Usage: agentspace project limits <project> [<limits> --confirm <project>]
@@ -598,6 +614,31 @@ only reads them. A change preserves other limits. Exit 2 means invalid
 input or missing confirmation, 3 unknown project or request from a host.
 ";
 
+pub const PROJECT_DISKS: &str = r"Usage: agentspace project disks <project>
+       [--end-with-lease on|off --confirm <project>]
+
+Read or change a project's data disk terms on the laptop. RFC 2119 keywords
+apply. The keeper MUST wait for the project's confirmation before enabling
+these terms. A change affects new leases only. An existing lease keeps its
+terms. A hold with even one ready lease on the old terms ends no disks.
+
+Options
+  --end-with-lease on    At the end of a hold, delete every data disk that
+                         no release kept with --retain-data-dir. An hour
+                         of silence leaves disks until the lease expires.
+  --end-with-lease off   Leave disks in place when the hold ends.
+  --confirm <project>    Required for a change. The project name MUST match.
+  -h, --help             Print this help and exit
+
+Examples
+  agentspace project disks demo
+  agentspace project disks demo --end-with-lease on --confirm demo
+
+Exit 0 prints JSON with the terms for new leases and each live lease's
+own terms. Exit 1 means a local failure, 2 invalid input or a missing
+confirmation, and 3 an unknown project or a request from a host.
+";
+
 pub const PROJECT_SHOW: &str = r#"Usage: agentspace project show [<project>]
 
 See how much room a project has before asking for a host, disk or copy.
@@ -612,8 +653,12 @@ Examples
   agentspace project show
 
 Exit 0 prints JSON with limits and use, hosts with platform, size, state
-and last use, live leases, data disks and copies. An unavailable observation
-and any total depending on it read as "unknown". Warnings go to stderr.
+and last use, live leases, data disks and copies. The end_with_lease flag
+applies to new leases. For each disk, storage is "there" for a volume or
+"kept" for a snapshot alone. The current hold gives ends_at in UTC or
+"stays" when it ends no such disk. A release or renewal can change this.
+Unavailable observations and totals that depend on them read as "unknown".
+Warnings go to stderr.
 Exit 2 means invalid input and 3 unknown project or forbidden request.
 "#;
 

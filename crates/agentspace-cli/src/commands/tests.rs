@@ -44,6 +44,8 @@ struct Fake {
     name: &'static str,
     log: Log,
     placed: Placed,
+    /// Runs when cleanup starts, after the call is logged.
+    on_release: Box<dyn Fn()>,
     /// How many of the next `release` calls fail.
     release_failures: Cell<u32>,
     leftovers: Vec<String>,
@@ -79,6 +81,7 @@ impl Fake {
                 user: "ubuntu".to_owned(),
                 expires_at: NOW + 3600,
             },
+            on_release: Box::new(|| {}),
             release_failures: Cell::new(0),
             leftovers: Vec::new(),
             on_renew: Box::new(|| {}),
@@ -282,6 +285,7 @@ impl Driver for Fake {
 
 impl Fake {
     fn release_result(&self) -> Result<(), Failure> {
+        (self.on_release)();
         let left = self.release_failures.get();
         if left > 0 {
             self.release_failures.set(left - 1);
@@ -1584,6 +1588,8 @@ pub(crate) mod project;
 mod reach;
 /// The lease CLI's `--resident` (E1.2-T03-S03, #0352).
 mod resident;
+/// Disk retention across a lease change (D265, #0747).
+mod retention;
 /// The sign-in check (E1.12-T01-S01, #0502).
 mod sign_in;
 /// The lease CLI's `--wait` (E1.05-T01-S01, #0429).
