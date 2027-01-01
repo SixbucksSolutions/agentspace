@@ -8504,7 +8504,14 @@ the end it is applying. A boot volume is never a data disk.
 
 For a disk to keep, `ec2 create-snapshot` sets the project, platform and applicable host
 tags together with `agentspace-kept` (name or capital letter), `agentspace-kept-volume`
-(source volume) and `agentspace-kept-end` (UTC to the second). It MUST NOT set
+(source volume) and `agentspace-kept-end` (UTC to the second). If the machine exists,
+the request MUST include `agentspace-kept-launch`, the exact EC2 `LaunchTime` from
+the read that showed it stopped. When the machine is gone, the tag MUST be `gone` and
+only that value is accepted while it is gone. A later read MUST match the launch, even when
+`StateTransitionReason` is empty. After a restart the engine requests another snapshot
+and MUST keep the old one until its replacement is complete. When the stop time is
+available the snapshot MUST also have started later. For a snapshot without the tag
+on an existing machine, that stop time is the only proof. The request MUST NOT set
 `agentspace-copy`. A later pass MUST see a completed snapshot of that volume and size,
 made for this end after the host stopped, before removing an older generation or the
 source. A failed snapshot cannot replace either. An unkept disk loses its snapshots and
@@ -8521,7 +8528,10 @@ or `would be deleted`, then a count or `Nothing would be deleted.`
 
 At the next lease, a volume still present takes precedence. Otherwise the return uses
 the latest complete generation in the host's current zone, at the saved size or the
-larger size requested. The host's restore step MUST NOT format it. A retry checks the
+larger size requested. For a kept disk alone the request MUST include
+`--volume-initialization-rate 300` (D265 H12.3). This sets the rate of the initial
+read from the snapshot. The disk still has 3,000 IOPS and 125 MiB/s.
+The host's restore step MUST NOT format it. A retry checks the
 snapshot and creation token on the new volume. The snapshot stays until a later
 generation is complete or the disk ends.
 

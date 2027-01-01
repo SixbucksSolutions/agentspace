@@ -18,25 +18,34 @@ pub struct Snapshot {
     pub gib: i64,
     pub end: i64,
     pub started: i64,
+    /// The exact LaunchTime that accompanied the stopped observation.
+    pub launch: Option<String>,
     pub state: String,
 }
 
 /// AWS gives UTC with either suffix and sometimes fractions of a second.
 /// A creation in the same whole second as a cutoff is not before it.
 pub fn aws_time(text: &str) -> Option<i64> {
+    Some(aws_instant(text)?.0)
+}
+
+/// EC2 launch times are compared at their full precision. The tuple
+/// keeps whole UTC seconds and nanoseconds in chronological order.
+pub fn aws_instant(text: &str) -> Option<(i64, u32)> {
     let utc = text
         .strip_suffix('Z')
         .or_else(|| text.strip_suffix("+00:00"))?;
-    let seconds = match utc.split_once('.') {
-        None => utc,
+    let (seconds, nanos) = match utc.split_once('.') {
+        None => (utc, 0),
         Some((whole, fraction))
-            if !fraction.is_empty() && fraction.bytes().all(|b| b.is_ascii_digit()) =>
+            if (1..=9).contains(&fraction.len())
+                && fraction.bytes().all(|b| b.is_ascii_digit()) =>
         {
-            whole
+            (whole, format!("{fraction:0<9}").parse().ok()?)
         }
         _ => return None,
     };
-    agentspace_state::parse_time(&format!("{seconds}Z"))
+    Some((agentspace_state::parse_time(&format!("{seconds}Z"))?, nanos))
 }
 
 fn uncertain() -> Failure {
@@ -90,6 +99,13 @@ fn parse(row: &Value, project: &str) -> Option<(HostKey, Snapshot)> {
     check_disk_gib(platform, gib).ok()?;
     let end = agentspace_state::parse_time(tags.get("agentspace-kept-end")?)?;
     let started = aws_time(row["StartTime"].as_str()?)?;
+    let launch = tags.get("agentspace-kept-launch").copied();
+    if let Some(time) = launch
+        && time != "gone"
+        && (time.len() > 64 || aws_time(time)? >= started)
+    {
+        return None;
+    }
     let state = row["State"].as_str()?;
     // The release time comes from the laptop, whereas StartTime comes
     // from EC2. Only EC2 times can establish the order of stop and save.
@@ -105,6 +121,7 @@ fn parse(row: &Value, project: &str) -> Option<(HostKey, Snapshot)> {
             gib: gib.into(),
             end,
             started,
+            launch: launch.map(str::to_owned),
             state: state.into(),
         },
     ))
