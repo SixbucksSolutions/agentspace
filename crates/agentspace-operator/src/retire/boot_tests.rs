@@ -218,10 +218,15 @@ fn the_terminated_machines_root_can_linger_for_a_few_seconds() {
     let clock = TestClock::hooked(|_| {
         assert!(!a.stack.get());
         assert!(a.saves.borrow().len() == 1 && w.record().is_some());
-        a.disks.borrow_mut().clear();
+        let mut disks = a.disks.borrow_mut();
+        if disks[0]["Attachments"] == json!([]) {
+            disks.clear();
+        } else {
+            disks[0]["Attachments"] = json!([]);
+        }
     });
     w.retire(&a, &clock, false).0.unwrap();
-    assert!(!clock.slept().is_empty());
+    assert_eq!(clock.slept().len(), 2);
     assert!(w.record().is_none() && a.saves.borrow().is_empty());
 }
 

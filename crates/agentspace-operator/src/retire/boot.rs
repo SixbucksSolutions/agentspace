@@ -80,6 +80,8 @@ fn inventory(
             return Ok(None);
         }
         let available = match row["State"].as_str() {
+            // EC2 can clear Attachments before the volume state catches up.
+            Some("in-use") => return Ok(None),
             Some("available") => true,
             Some("deleting" | "deleted") => false,
             _ => return Err(uncertain(key)),
