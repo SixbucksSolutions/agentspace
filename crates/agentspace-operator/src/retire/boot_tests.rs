@@ -307,7 +307,7 @@ fn retire_refuses_mixed_owners() {
                 .push(json!({"Key":"agentspace-boot","Value":"other"})),
             2 => a.saves.borrow_mut()[0]["Tags"][0]["Value"] = json!("other"),
             _ => a.disks.borrow_mut()[0]["Tags"][0]["Value"] = json!("other"),
-        };
+        }
         let result = w.retire(&a, &TestClock::default(), false).0;
         assert!(
             result.is_err()
