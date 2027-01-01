@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-operator/src/desktop.rs b/crates/agentspace-operator/src/desktop.rs
+--- a/crates/agentspace-operator/src/desktop.rs
++++ b/crates/agentspace-operator/src/desktop.rs
+@@ -185,3 +185,3 @@
+             close: Duration::from_secs(10),
+-            short_viewer: Duration::from_secs(5),
++            short_viewer: Duration::from_secs(4),
+             install: 3 * stamp,

@@ -6,6 +6,8 @@
 //! The stand-in hangs for 90 seconds, so only the push's limit can end it. The processes it starts
 //! record their PIDs beside it, and a sibling that the test starts itself, and hands to nobody,
 //! shows that only the ssh's tree is ended. A rig ends whatever the stand-in left when it drops.
+//! The tests give ssh five seconds and the open pipe two. The constructor's real limits are
+//! checked separately in `system.rs`.
 #![cfg(windows)]
 
 mod win_support;
@@ -14,8 +16,16 @@ use std::time::Duration;
 
 use win_support::*;
 
-const LIMIT_LOW: f64 = 19.0;
-const LIMIT_HIGH: f64 = 26.0;
+// Allow six seconds for ending the tree under load, still less than the extra
+// ten seconds a push would take if it waited for stdout after a kill.
+const LIMIT_LOW: f64 = 4.95;
+const LIMIT_HIGH: f64 = 11.0;
+
+fn timed_push(rig: &Rig, say: &FakeSay, stdout_wait: Duration) -> Duration {
+    rig.push_configured(say, DEFAULT_ALIAS, false, PUSH_HOST, |ssh| {
+        ssh.with_limits(Duration::from_secs(5), stdout_wait)
+    })
+}
 
 #[test]
 fn a_hung_ssh_is_stopped_at_20_seconds_with_its_whole_tree_and_only_that_tree() {
@@ -25,7 +35,7 @@ fn a_hung_ssh_is_stopped_at_20_seconds_with_its_whole_tree_and_only_that_tree() 
     rig.scenario("hangtree");
 
     let say = FakeSay::person();
-    let took = rig.push(&say, DEFAULT_ALIAS, false);
+    let took = timed_push(&rig, &say, Duration::from_secs(10));
 
     // The warning, and nothing recorded.
     assert_warnings(&say, &[TOOK_TOO_LONG], "A hung ssh");
@@ -84,7 +94,7 @@ fn an_ssh_that_never_reads_its_stdin_is_cut_off_by_the_same_limit() {
     rig.scenario("noread");
 
     let say = FakeSay::person();
-    let took = rig.push(&say, DEFAULT_ALIAS, false);
+    let took = timed_push(&rig, &say, Duration::from_secs(10));
 
     assert_warnings(&say, &[TOOK_TOO_LONG], "An ssh that never reads its stdin");
     let secs = took.as_secs_f64();
@@ -111,7 +121,7 @@ fn a_hung_ssh_with_no_child_is_stopped_too_and_a_sibling_survives() {
     let sibling = rig.spawn_sibling();
     rig.scenario("hang");
     let say = FakeSay::person();
-    let took = rig.push(&say, DEFAULT_ALIAS, false);
+    let took = timed_push(&rig, &say, Duration::from_secs(10));
     assert_warnings(&say, &[TOOK_TOO_LONG], "A hung ssh");
     assert!(took.as_secs_f64() >= LIMIT_LOW && took.as_secs_f64() <= LIMIT_HIGH);
     assert!(wait_all_gone(
@@ -129,7 +139,7 @@ fn an_ssh_that_exits_but_leaves_a_child_holding_stdout_is_not_waited_for_until_t
     let rig = Rig::new();
     rig.scenario("holdstdout");
     let say = FakeSay::person();
-    let took = rig.push(&say, DEFAULT_ALIAS, false);
+    let took = timed_push(&rig, &say, Duration::from_secs(2));
     let holder = rig.procs_tagged("holder");
     // Watched for a while: a process that ends closes the pipe before it counts as ended, so a push that
     // waited for its end could still find it alive at first (seen with a build that waits without a bound).
@@ -141,7 +151,7 @@ fn an_ssh_that_exits_but_leaves_a_child_holding_stdout_is_not_waited_for_until_t
         &[NOT_CONFIRMED],
         "An ssh that exited and left stdout open",
     );
-    // The child holds the stdout for 90 seconds from its start, and the push's two limits come to 30
+    // The child holds the stdout for 90 seconds from its start, and the push's two limits come to 7
     // from the ssh's, so a push that keeps them returns while the child still runs, however long the
     // stand-in took to start.
     assert_eq!(holder.len(), 1, "The stand-in did not record its child");
@@ -149,11 +159,11 @@ fn an_ssh_that_exits_but_leaves_a_child_holding_stdout_is_not_waited_for_until_t
         still_held,
         "The push waited for the child that holds stdout to its end: the wait is bounded"
     );
-    // Never longer than the push's two limits together, 20 and 10 seconds, with the room LIMIT_HIGH has.
+    // The second wait is two seconds, with five for ssh to exit and two for scheduling.
     let secs = took.as_secs_f64();
     assert!(
-        secs <= LIMIT_HIGH + 10.0,
-        "The push took {secs:.1} seconds, more than its two limits together"
+        (1.95..=9.0).contains(&secs),
+        "The push took {secs:.1} seconds with an open stdout"
     );
     assert!(rig.stamp_bytes().is_none(), "A stamp was written");
 }

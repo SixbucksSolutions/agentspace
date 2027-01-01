@@ -84,8 +84,10 @@
 //!   the error's kind and never its text, which holds the full path. It SHOULD NOT fail a run that
 //!   otherwise passed: something outside the suite can hold a file in it open.
 //!
-//! The children build into their own target folder, so the build never waits on the outer run's,
-//! and the guard's own executable skips this test in the child so that it does not recurse. Its
+//! The fleet names the outer build's packages so Cargo can reuse that build with the same
+//! feature selection. Without that information a separate target keeps the guard from replacing
+//! an executable another test may be running. Each worker has its own pair of tripwires.
+//! The guard's own executable skips this test in the child so that it does not recurse. Its
 //! other tests, of the listing, the JSON reading, the count check and the note, are cheap, start
 //! nothing, and so run in the child too.
 
@@ -684,6 +686,45 @@ fn doctests_are_the_listing_lines_that_end_in_test() {
     );
 }
 
+/// Only a selection that includes this crate may share the fleet's target. Cargo still
+/// supplies the executable list, freshly, and the manifest filter still selects this crate.
+fn fleet_packages(selection: &str) -> Option<Vec<&str>> {
+    if selection == "--workspace" {
+        return Some(vec![selection]);
+    }
+    let packages: Vec<_> = selection.split(',').collect();
+    if !packages.contains(&"agentspace-cli")
+        || packages.iter().any(|p| {
+            p.is_empty()
+                || p.starts_with('-')
+                || !p
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        })
+    {
+        return None;
+    }
+    Some(packages.into_iter().flat_map(|p| ["-p", p]).collect())
+}
+
+#[test]
+fn the_fleet_build_must_include_the_cli_and_take_no_other_options() {
+    assert_eq!(fleet_packages("--workspace"), Some(vec!["--workspace"]));
+    assert_eq!(
+        fleet_packages("other,agentspace-cli"),
+        Some(vec!["-p", "other", "-p", "agentspace-cli"])
+    );
+    for invalid in [
+        "",
+        "other",
+        "agentspace-cli,",
+        "agentspace-cli,--lib",
+        "agentspace-cli,*",
+    ] {
+        assert!(fleet_packages(invalid).is_none());
+    }
+}
+
 #[test]
 fn the_whole_suite_creates_nothing_in_a_home_that_does_not_exist() {
     if std::env::var_os(CHILD).is_some() {
@@ -699,19 +740,26 @@ fn the_whole_suite_creates_nothing_in_a_home_that_does_not_exist() {
     );
     let home = scratch.path().join("no-such-home");
     assert!(!home.exists());
-    let tripwire = Tripwire::new(&scratch.path().join("ssh-tripwire"));
-    let aws_tripwire = AwsTripwire::new(&scratch.path().join("aws-tripwire"));
-
-    let target = std::env::var_os("CARGO_TARGET_DIR")
+    // The build, with the real environment (#0209). A fleet run has already built the
+    // programs in this tree. Matching its package set avoids a relink of the live CLI.
+    let mut target = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| workspace_root().join("target"))
-        .join("isolation-guard");
-
-    // The build, with the real environment (#0209).
+        .unwrap_or_else(|| workspace_root().join("target"));
+    let selection = std::env::var_os("AGENTSPACE_CARGO_TEST_PACKAGES");
+    let packages = if let Some(value) = &selection {
+        value
+            .to_str()
+            .and_then(fleet_packages)
+            .expect("The fleet's package selection must include agentspace-cli")
+    } else {
+        target.push("isolation-guard");
+        vec!["-p", "agentspace-cli"]
+    };
     let built = Command::new(env!("CARGO"))
         .current_dir(workspace_root())
-        .args(["test", "-p", "agentspace-cli", "--locked", "--offline"])
-        .args(["--no-run", "--message-format=json"])
+        .arg("test")
+        .args(packages)
+        .args(["--locked", "--offline", "--no-run", "--message-format=json"])
         .arg("--target-dir")
         .arg(&target)
         .stdin(Stdio::null())
@@ -768,60 +816,104 @@ fn the_whole_suite_creates_nothing_in_a_home_that_does_not_exist() {
                 .starts_with("AGENTSPACE_")
         })
         .collect();
-    // The listing and the run of one executable, both in the moved environment.
-    let child = |exe: &Path, list: bool| {
-        let mut c = Command::new(exe);
-        if list {
-            c.arg("--list");
+    // Start the longest programs first. Each worker lists and runs one program at a time,
+    // with separate tripwires so concurrent programs never contend for a marker file.
+    let mut jobs: Vec<_> = exes.iter().collect();
+    jobs.sort_by_key(|exe| {
+        let name = short_name(exe);
+        !["lease_board-", "lease_shared-", "copies-"]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+    });
+    let queue = std::sync::Mutex::new(jobs.into_iter());
+    let wires: Vec<_> = (0..exes.len().min(4))
+        .map(|i| {
+            (
+                Tripwire::new(&scratch.path().join(format!("ssh-tripwire-{i}"))),
+                AwsTripwire::new(&scratch.path().join(format!("aws-tripwire-{i}"))),
+            )
+        })
+        .collect();
+    let worker = |(tripwire, aws_tripwire): &(Tripwire, AwsTripwire)| {
+        // The listing and the run of one executable, both in the moved environment.
+        let child = |exe: &Path, list: bool| {
+            let mut c = Command::new(exe);
+            if list {
+                c.arg("--list");
+            }
+            for name in &agentspace_vars {
+                c.env_remove(name);
+            }
+            c.current_dir(crate_dir())
+                .env(CHILD, "1")
+                .env(SSH_VAR, tripwire.value())
+                .env(AWS_VAR, aws_tripwire.value())
+                .env("USERPROFILE", &home)
+                .env("HOME", &home)
+                .env("AWS_CONFIG_FILE", home.join(".aws/config"))
+                .env("TMP", &tmp)
+                .env("TEMP", &temp)
+                .stdin(Stdio::null())
+                .output()
+        };
+        let mut failed = Vec::new();
+        let mut miscounted = Vec::new();
+        let mut counted = Vec::new();
+        loop {
+            let next = queue.lock().expect("The work list is available").next();
+            let Some(exe) = next else { break };
+            let name = short_name(exe);
+            let listing = match child(exe, true) {
+                Ok(out) if out.status.success() => {
+                    String::from_utf8_lossy(&out.stdout).into_owned()
+                }
+                Ok(out) => {
+                    failed.push(format!(
+                        "{name} --list:\n{}\n{}",
+                        tail(&out.stdout),
+                        tail(&out.stderr)
+                    ));
+                    continue;
+                }
+                Err(e) => {
+                    failed.push(format!("{name}: could not be started ({:?})", e.kind()));
+                    continue;
+                }
+            };
+            match child(exe, false) {
+                Ok(out) if out.status.success() => {
+                    match count_check(&name, &listing, &String::from_utf8_lossy(&out.stdout)) {
+                        Ok(()) => counted.push(exe.clone()),
+                        Err(m) => miscounted.push(m),
+                    }
+                }
+                Ok(out) => failed.push(format!(
+                    "{name}:\n{}\n{}",
+                    tail(&out.stdout),
+                    tail(&out.stderr)
+                )),
+                Err(e) => failed.push(format!("{name}: could not be started ({:?})", e.kind())),
+            }
         }
-        for name in &agentspace_vars {
-            c.env_remove(name);
-        }
-        c.current_dir(crate_dir())
-            .env(CHILD, "1")
-            .env(SSH_VAR, tripwire.value())
-            .env(AWS_VAR, aws_tripwire.value())
-            .env("USERPROFILE", &home)
-            .env("HOME", &home)
-            .env("TMP", &tmp)
-            .env("TEMP", &temp)
-            .stdin(Stdio::null())
-            .output()
+        (failed, miscounted, counted)
     };
+    let results = std::thread::scope(|scope| {
+        let threads: Vec<_> = wires
+            .iter()
+            .map(|pair| scope.spawn(move || worker(pair)))
+            .collect();
+        threads
+            .into_iter()
+            .map(|thread| thread.join().expect("A worker finished"))
+            .collect::<Vec<_>>()
+    });
     let mut failed = Vec::new();
     let mut miscounted = Vec::new();
     let mut counted = Vec::new();
-    for exe in &exes {
-        let name = short_name(exe);
-        let listing = match child(exe, true) {
-            Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).into_owned(),
-            Ok(out) => {
-                failed.push(format!(
-                    "{name} --list:\n{}\n{}",
-                    tail(&out.stdout),
-                    tail(&out.stderr)
-                ));
-                continue;
-            }
-            Err(e) => {
-                failed.push(format!("{name}: could not be started ({:?})", e.kind()));
-                continue;
-            }
-        };
-        match child(exe, false) {
-            Ok(out) if out.status.success() => {
-                match count_check(&name, &listing, &String::from_utf8_lossy(&out.stdout)) {
-                    Ok(()) => counted.push(exe.clone()),
-                    Err(m) => miscounted.push(m),
-                }
-            }
-            Ok(out) => failed.push(format!(
-                "{name}:\n{}\n{}",
-                tail(&out.stdout),
-                tail(&out.stderr)
-            )),
-            Err(e) => failed.push(format!("{name}: could not be started ({:?})", e.kind())),
-        }
+    for (failures, mismatches, counted_here) in results {
+        failed.extend(failures);
+        miscounted.extend(mismatches);
+        counted.extend(counted_here);
     }
     let uncounted: Vec<String> = exes
         .iter()
@@ -830,8 +922,8 @@ fn the_whole_suite_creates_nothing_in_a_home_that_does_not_exist() {
         .collect();
 
     // The listing is taken before the throwaway folder is closed, since closing removes it.
-    let ssh_starts = tripwire.starts();
-    let aws_starts = aws_tripwire.starts();
+    let ssh_starts: usize = wires.iter().map(|(ssh, _)| ssh.starts()).sum();
+    let aws_starts: usize = wires.iter().map(|(_, aws)| aws.starts()).sum();
     let home_created = home.exists();
     let created = created_under(&home);
     let scratch_name = short_name(scratch.path());

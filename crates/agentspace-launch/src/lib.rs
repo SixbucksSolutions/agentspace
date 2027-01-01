@@ -175,6 +175,13 @@ impl WmiStarter {
     pub fn new() -> WmiStarter {
         WmiStarter { _private: () }
     }
+
+    /// Integration tests run the real handshake against a faster clock. The keeper
+    /// always constructs a fresh system clock for each start.
+    #[doc(hidden)]
+    pub fn with_clock(clock: impl Clock) -> impl Starter {
+        SystemPass { clock }
+    }
 }
 
 impl Starter for WmiStarter {
@@ -194,13 +201,19 @@ impl Starter for WmiStarter {
     /// `<System32>\cmd.exe` for a `.cmd` or `.bat`, with `<System32>` as Windows reports it, so
     /// `matcher` MUST be the `HolderMatcher` of that same folder.
     fn start(&self, req: &StartRequest, matcher: &dyn Matcher) -> Started {
+        SystemPass::new().start(req, matcher)
+    }
+}
+
+impl<C: Clock> Starter for SystemPass<C> {
+    fn start(&self, req: &StartRequest, matcher: &dyn Matcher) -> Started {
         let application = match system32() {
             Some(folder) => {
                 agentspace_keeper_files::HolderMatcher::new(folder).program(req.ssh_exe)
             }
             None => req.ssh_exe.to_path_buf(),
         };
-        handshake::start(&SystemPass::new(), req, matcher, &application)
+        handshake::start(self, req, matcher, &application)
     }
 }
 
@@ -234,12 +247,12 @@ impl Clock for SystemClock {
 }
 
 /// The real system for the pass.
-struct SystemPass {
-    clock: SystemClock,
+struct SystemPass<C> {
+    clock: C,
 }
 
-impl SystemPass {
-    fn new() -> SystemPass {
+impl SystemPass<SystemClock> {
+    fn new() -> Self {
         SystemPass {
             clock: SystemClock {
                 origin: Instant::now(),
@@ -248,7 +261,7 @@ impl SystemPass {
     }
 }
 
-impl handshake::Pass for SystemPass {
+impl<C: Clock> handshake::Pass for SystemPass<C> {
     fn clock(&self) -> &dyn Clock {
         &self.clock
     }

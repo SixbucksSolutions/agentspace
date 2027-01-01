@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-operator/src/desktop.rs b/crates/agentspace-operator/src/desktop.rs
+--- a/crates/agentspace-operator/src/desktop.rs
++++ b/crates/agentspace-operator/src/desktop.rs
+@@ -173,5 +173,5 @@
+             .and_then(|v| v.parse().ok())
+             .filter(|&seconds: &u64| seconds > 0);
+-        let stamp = Duration::from_secs(seconds.unwrap_or(5 * 60));
++        let stamp = Duration::from_secs(seconds.unwrap_or(299));
+         Timing {
+             ask: Duration::from_secs(120),
