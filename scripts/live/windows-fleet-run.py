@@ -723,8 +723,15 @@ def wait_for(
 def is_clean(piece: Piece, result: Result | None) -> bool:
     if not result or result.get("ended") != "itself" or result.get("exit") != 0 or not result.get("summary"):
         return False
-    if piece["kind"] == "crates" and not (result.get("programs") and all(p.get("result") for p in result["programs"])):
-        return False
+    if piece["kind"] == "crates":
+        programs: list[Result] = result.get("programs") or []
+        if not programs or any(
+            not p.get("result") or p.get("late") or p.get("exit") != 0 or p.get("failed") != 0 for p in programs
+        ):
+            return False
+        for key in ("passed", "ignored"):
+            if key in result and sum(p.get(key, 0) for p in programs) != result[key]:
+                return False
     return result.get("passed", 0) > 0 and result.get("failed") == 0 and result.get("skipped", 0) == 0
 
 

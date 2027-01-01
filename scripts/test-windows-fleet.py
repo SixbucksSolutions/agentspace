@@ -2879,6 +2879,12 @@ class Check(Repo):
             self.assertEqual([p["shard"][0] for p in round_pieces], [0, 1, 2])
         results = "spool/runs/t1/results.json"
         saved = json.loads(self.read(results))
+        for key, value in (("exit", 1), ("late", True), ("failed", 1), ("passed", 0), ("ignored", 0)):
+            changed = json.loads(json.dumps(saved))
+            changed["results"][pieces[0]["name"]]["programs"][0][key] = value
+            self.write(results, json.dumps(changed))
+            code, said = self.ec2("report", "t1")
+            self.assertEqual(code, 1, f"Contradictory {key} accepted: {said}")
         saved["results"][pieces[0]["name"]]["programs"][0]["name"] = "tiny/part1"
         self.write(results, json.dumps(saved))
         code, said = self.ec2("report", "t1")
