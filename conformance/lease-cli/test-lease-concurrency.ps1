@@ -244,7 +244,7 @@ try {
     $roundsA = 8
     for ($round = 1; $round -le $roundsA; $round++) {
       $countBefore = Get-CcRecordCount $lab
-      $jobs = @(1..6 | ForEach-Object { @{ Tag = "create $_"; Args = @('create', '--project', "conc$_", '--size', 'xxl', '--platform', 'linux/arm64') } }) + @(@{ Tag = 'reader list'; Args = @('list') })
+      $jobs = @(1..6 | ForEach-Object { @{ Tag = "create $_"; Args = @('create', '--project', "conc$_", '--size', 'xxl', '--platform', 'linux/arm64') } }) + @(@{ Tag = 'reader list'; Args = @('list', '--all') })
       $res = Invoke-CcRound $lab $jobs
       Confirm-CcRound 'A' $round $res 6
       $reader = $res | Where-Object { $_.Tag -eq 'reader list' }
@@ -280,7 +280,7 @@ try {
     $roundsB = 2
     for ($round = 1; $round -le $roundsB; $round++) {
       $countBefore = Get-CcRecordCount $lab
-      $jobs = @(1..3 | ForEach-Object { @{ Tag = "create $_"; Args = @('create', '--project', "ready$_", '--platform', 'linux/arm64', '--size', 'm') } }) + @(@{ Tag = 'reader list'; Args = @('list') })
+      $jobs = @(1..3 | ForEach-Object { @{ Tag = "create $_"; Args = @('create', '--project', "ready$_", '--platform', 'linux/arm64', '--size', 'm') } }) + @(@{ Tag = 'reader list'; Args = @('list', '--all') })
       $res = Invoke-CcRound $lab $jobs
       Confirm-CcRound 'B' $round $res 3
       foreach ($x in $res | Where-Object { $_.Tag -like 'create*' }) {

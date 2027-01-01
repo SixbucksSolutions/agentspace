@@ -203,7 +203,7 @@ function Get-FrTakenProblems {
   foreach ($x in (Get-FrBothProblems -Lab $script:FrLab -Run $r -For $For -After $After -Label $Label)) { $p.Add($x) }
   if ($r.Json -isnot [hashtable] -or -not $r.Json.ContainsKey('id')) { return , $p }
   $id = [string]$r.Json['id']
-  $l = Invoke-FrLease -Arguments @('list', '--project', 'lbcase')
+  $l = Invoke-FrLease -Arguments @('list', '--all', '--project', 'lbcase')
   foreach ($x in (Get-ConformanceSuccessProblems -Run $l -Schema 'lease-list.output.schema.json')) { $p.Add("list: $x") }
   $m = Get-FrMemberProblem -Text $l.Stdout -Id $id -For $For -After $After -Label $Label -What 'The listed document'
   if ($m) { $p.Add($m) }
@@ -571,7 +571,7 @@ Use-PvLab -NoCa -Name "$(Get-FrId) ($state): Beside four stored leases with no f
   Set-LpLeases -Lab $lab -Records $old
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $before = Get-LpSnapshot $lab
-  $l = Invoke-PvLease -Lab $lab -Arguments @('list', '--project', $script:FrProject) -StandIn $standIn
+  $l = Invoke-PvLease -Lab $lab -Arguments @('list', '--all', '--project', $script:FrProject) -StandIn $standIn
   $p = Get-ConformanceSuccessProblems -Run $l -Schema 'lease-list.output.schema.json'
   foreach ($r in $old) {
     $m = Get-FrMemberProblem -Text $l.Stdout -Id $r['id'] -For '' -What "The listed $($r['state']) lease"

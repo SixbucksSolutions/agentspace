@@ -253,7 +253,7 @@ function Get-MdTakenProblems {
   }
   if (-not $NoList -and $r.Json -is [hashtable] -and $r.Json.ContainsKey('id')) {
     $id = [string]$r.Json['id']
-    $l = Invoke-MdLease -Arguments @('list', '--project', $Project)
+    $l = Invoke-MdLease -Arguments @('list', '--all', '--project', $Project)
     foreach ($x in (Get-ConformanceSuccessProblems -Run $l -Schema 'lease-list.output.schema.json')) { $p.Add("list: $x") }
     foreach ($x in (Get-MdMemberProblems -Text $l.Stdout -Id $id -Memory $Memory -Disks $Disks -Label:$Label -What 'The listed document')) { $p.Add($x) }
   }

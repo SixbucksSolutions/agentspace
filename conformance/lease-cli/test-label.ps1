@@ -208,7 +208,7 @@ function Get-LbTakenProblems {
   foreach ($x in (Get-LbBothProblems -Lab $script:LbLab -Run $r -Label $Label -After $After)) { $p.Add($x) }
   if ($r.Json -isnot [hashtable] -or -not $r.Json.ContainsKey('id')) { return , $p }
   $id = [string]$r.Json['id']
-  $l = Invoke-LbLease -Arguments @('list', '--project', 'lbcase')
+  $l = Invoke-LbLease -Arguments @('list', '--all', '--project', 'lbcase')
   foreach ($x in (Get-ConformanceSuccessProblems -Run $l -Schema 'lease-list.output.schema.json')) { $p.Add("list: $x") }
   $m = Get-LbMemberProblem -Text $l.Stdout -Id $id -Label $Label -After $After -What 'The listed document'
   if ($m) { $p.Add($m) }
@@ -602,7 +602,7 @@ Use-PvLab -NoCa -Name "LB97 ($state): Beside four stored leases with no label, o
   Set-LpLeases -Lab $lab -Records $old
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $before = Get-LpSnapshot $lab
-  $l = Invoke-PvLease -Lab $lab -Arguments @('list', '--project', $script:LbProject) -StandIn $standIn
+  $l = Invoke-PvLease -Lab $lab -Arguments @('list', '--all', '--project', $script:LbProject) -StandIn $standIn
   $p = Get-ConformanceSuccessProblems -Run $l -Schema 'lease-list.output.schema.json'
   foreach ($r in $old) {
     $m = Get-LbMemberProblem -Text $l.Stdout -Id $r['id'] -Label '' -What "The listed $($r['state']) lease"

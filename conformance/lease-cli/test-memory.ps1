@@ -608,7 +608,7 @@ Use-PvLab -Name "$(Get-MdId) ($script:MdState): Beside four stored leases withou
   Set-LpLeases -Lab $lab -Records $old
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $before = Get-LpSnapshot $lab
-  $l = Invoke-PvLease -Lab $lab -Arguments @('list', '--project', 'mdold') -StandIn $standIn
+  $l = Invoke-PvLease -Lab $lab -Arguments @('list', '--all', '--project', 'mdold') -StandIn $standIn
   $p = Get-ConformanceSuccessProblems -Run $l -Schema 'lease-list.output.schema.json'
   foreach ($r in $old) { foreach ($x in (Get-MdMemberProblems -Text $l.Stdout -Id $r['id'] -What "The listed $($r['state']) lease")) { $p.Add($x) } }
   $run = Invoke-LpCreate -Lab $lab -Project 'mdold' -Extra @('--memory', '8', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
