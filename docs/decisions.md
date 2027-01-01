@@ -13439,6 +13439,24 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's wo
 - **L10, the versions** that `uv run scripts/versions.py` names on the day of the key go into T01-S03.
 - **When to reopen:** when T01-S01's table shows a state from which no whole copy can be told. T02 then waits.
 
+### Rulings during T01 and T02 (the architect, 2027-01-01)
+
+- **V1, the command of P3 was built in T01** by S03, so that the engine met real hosts while T02 was built.
+- **V2, a start is refused only on a known absence:** AWS named the root device and showed nothing at it. In any doubt the start goes on, and AWS answers.
+- **V3, a disk that came back and whose machine was not started since** is left as it is until its next start. That is no fault and makes no notice.
+- **V4, AWS gives one attachment two times:** the machine's view has a fraction of a second, and the volume's has none. The two MUST NOT be compared with each other. Where an age matters, the later one counts. Each view can also be seconds behind the other, so a step waits up to 60 reads for both to agree, and only another volume, machine or device is a doubt at once.
+- **V5, a refused fast return falls back to AWS's default rate on any definite refusal.** An outage, a throttled call or a lost answer does not: the next try asks for the fast one again.
+- **V6, a snapshot also goes when its source is the machine's boot disk again,** and the machine was started and had a run that ended well since.
+- **V7, `attention.log` speaks after an hour,** for a step that is held and for one that waits alike. A timer that cannot be read starts anew.
+- **V8, whoever calls the engine reads the lease file** whole, under its lock, after it took `provision.lock`. One function does it for the guard and the command.
+- **V9, two things that nothing of ours can see:** a write to a detached boot disk from another machine, which the design rules out, and both views of AWS being old at once after a lost answer. Then the start is refused by AWS, and the next try finds the truth.
+- **V10, a `retire` deletes boot disks and snapshots only when the stack is proven gone:** the exact message that names it, or its one row in `DELETE_COMPLETE`. It sweeps by the host's whole name, whichever machine they name. A volume that AWS still lists as `deleting` is gone for it.
+- **V11, `sync` and `bootstrap` do as `up` does while another program holds the host's lock:** a running host is served, and a stopped one is not started.
+- **V12, the guard asks AWS nothing more for a host** between its first sight of it and the day's end, nor once its disk is away. It starts no step after 180 seconds of a pass, and the next pass goes on where it stopped.
+- **V13, `since` has its day,** `since 6:12pm on 2027-01-03`, in `status` and in the command.
+- **V14, L4's yes was given in pieces, at one commit:** nine parts in the first run, and the seven whose reads the laptop's AWS CLI had failed in a second, both on 84aadf0c's programs, then the dry run over the real hosts alone. The script's own last line says no to a part, so the ruling is the architect's.
+- **V15, a return costs 21 seconds on Linux, 65 on Windows and 82 with a GPU,** from a lease's request to `ready` and over a plain start, each measured once ([the record](runs/v1.26-t02.md#what-a-return-costs-through-our-programs)). It replaces section E's 12 on Linux, which was measured by hand with fewer calls to AWS.
+
 ## D270: v1.27 is Consistent & Coherent Secrets, and the releases after it move up one
 
 RFC 2119 keywords; the capitals are load-bearing. **Terry, 2027-01-01:** "do me a favor and push all releases up a minor version and slot in a new 1.27 that is "Consistent & Coherent Secrets"", then "That is a mental reminder to me for scope; I'll expand what I mean when we pick that epic up".

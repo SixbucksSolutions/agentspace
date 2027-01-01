@@ -1047,6 +1047,14 @@ reads before it prints it").
    `git push origin --delete <branch>`, then move the card to Ready For Review, then tell the dev
    lead.
 
+### What v1.26 added to a review (2027-01-01)
+
+- **The engine of a release that changes something at AWS MUST meet one real host within its first half hour,** by a command of its own, before the turn that builds on it ends. In v1.26 the command was moved into the first turn for that alone. 7,753 Linux results, 14,347 conformance results and 100,000 made-up sequences had passed, and the first return on a real host was refused every time: AWS gives one attachment two times, one with a fraction of a second and one without, and the engine asked that they be equal.
+- **Two answers of AWS on one thing are two clocks and two views.** A review SHOULD look for each place that compares them, and a stand-in MUST give them apart, late and in both orders.
+- **A live check's script MUST print the words of the program that it runs, and what AWS shows, at every refusal.** Without them a rehearsal told where it failed and not why, which cost a second one of 20 minutes.
+- **AWS's own log tells what was asked,** read-only and within minutes: `aws cloudtrail lookup-events` by the event's name. It showed in one look that the volume was made and attached and that the last call was never made.
+- **16 live trials beside a whole Windows list are too much for the laptop's AWS CLI.** Reads failed on it before they reached AWS. A read SHOULD be asked again, and a change MUST NOT be.
+
 ### What v1.24 added to a review (2026-12-31)
 
 - **The whole Windows list SHOULD run on the first stack of a turn that compiles,** before any story is finished. Three runs one after another found some 90 old checks that held the former behaviour, and one early run would have named them all.

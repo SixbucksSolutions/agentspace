@@ -353,6 +353,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D265] H5 to H7 **Holds.** A disk goes only when lease file, two clocks, machine, names and tags all agree; a wrong name to keep is refused, and nothing else is asked. **Before you** add a way to delete.
 - [D268] J1 to J5, J21, J22 **Holds.** From v1.26 a boot disk is a snapshot once its host was off for a day, and is attached again to the same machine, at 300 MiB/s. **Before you** change when or how a boot disk goes.
 - [D268] J7 to J9, J13 to J15 **Holds.** From v1.26 a boot disk comes back only from the snapshot of this machine and this launch time; its tags are its own, never `agentspace-project`. **Before you** delete or attach one.
+- [D269] V2 to V6, V9, V10 **Holds.** AWS gives one attachment two times and two views that lag: never compare the times, wait until both agree. A `retire` deletes boot disks only on proof that the stack is gone. **Before you** compare two answers of AWS on one disk.
 - [D268] J19, J20 **Holds.** From v1.26 a retire deletes a boot disk's snapshots too, and data disks are handled with no boot disk there. **Before you** read a stopped machine's disks.
 - [D267] B2 **Holds.** Unused space is not paid for while a host is off; a running host may have plenty. **Before you** choose how or where something is stored.
 - [D265] H8 to H13, H22, H23 **Holds.** A kept disk is a snapshot while its host is off, back at its old size at the next lease; one command, `disk -End`, does it all. **Before you** change how a disk is kept.
@@ -490,6 +491,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D245] R4 **Holds.** After any change of `agentspace-shared.yaml` run `agentspace-operator shared -Region <r>` before a new host. **Before you** edit the template.
 - [D252] A9, A11 **Holds.** From v1.20 a run by hand ends with `down -Unleased`; `retire` waits 60 s for the lock and ends clean if the stack is gone. **Before you** edit them.
 - [D268] J16 to J18 **Holds.** From v1.26 the guard puts boot disks away, `boot-disk` does it by hand, `status` says where one is, and `attention.log` when it cannot be done. **Before you** change these.
+- [D269] V7, V8, V11 to V13 **Holds.** Who reads the leases before a put-away, what the guard asks AWS and how long it works, and when `attention.log` speaks. **Before you** change the guard's boot part.
 - [D259] H12, H13 **Holds.** From v1.23 `-Host <project>.<hostname>`, `<project>` alone being the older host; `status -All` says when each was last used. **Before you** change `-Host`.
 
 ## The sampler and measured load
