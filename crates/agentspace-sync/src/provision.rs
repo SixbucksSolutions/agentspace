@@ -2379,7 +2379,9 @@ fn set_tailscale_up(
         if restart_comes {
             return Ok(());
         }
-        reach.on(key, id, record.region(), gpu, gpu::check_viewer)
+        reach.on(key, id, record.region(), gpu, |on| {
+            gpu::check_viewer(on, env)
+        })
     })
 }
 

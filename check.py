@@ -507,19 +507,19 @@ FETCHED: Mapping[str, Fetched] = {
     ),
     # Its digests are also the ones that GitHub gives for the release.
     "tombi": Fetched(
-        "1.12.10",
+        "1.12.11",
         {
             "linux-aarch64": (
-                "https://github.com/tombi-toml/tombi/releases/download/v1.12.10/tombi-cli-1.12.10-aarch64-unknown-linux-musl.tar.gz",
-                "a168fd635fc52626bd634f7b254e5af51f7847f16a0e21485e572a2433bad4a0",
+                "https://github.com/tombi-toml/tombi/releases/download/v1.12.11/tombi-cli-1.12.11-aarch64-unknown-linux-musl.tar.gz",
+                "2fa68baebde8f731a87d0e897cb8fc305945674855adb41275a6f42c190ef639",
             ),
             "linux-x86_64": (
-                "https://github.com/tombi-toml/tombi/releases/download/v1.12.10/tombi-cli-1.12.10-x86_64-unknown-linux-musl.tar.gz",
-                "632201daaf811923bce6a8104da1f4a62fdf2e0a443b840904dc07a73cf39a64",
+                "https://github.com/tombi-toml/tombi/releases/download/v1.12.11/tombi-cli-1.12.11-x86_64-unknown-linux-musl.tar.gz",
+                "526c5f97d356a40d0d242b9c8c967065918f8a9d62a2a88285ca68052a51a2a3",
             ),
             "windows-amd64": (
-                "https://github.com/tombi-toml/tombi/releases/download/v1.12.10/tombi-cli-1.12.10-x86_64-pc-windows-msvc.zip",
-                "bb4a3cbe0ea88ac465c20fcfe57ab8b7fb6f82cf7aa584bc74e2e1861083105d",
+                "https://github.com/tombi-toml/tombi/releases/download/v1.12.11/tombi-cli-1.12.11-x86_64-pc-windows-msvc.zip",
+                "4b8efb030559909f8026e9b49877be899492ca8b067c9657e7470edb08dbbb4b",
             ),
         },
     ),

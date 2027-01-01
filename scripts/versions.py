@@ -366,6 +366,11 @@ NO_PINS: tuple[tuple[str, str, str], ...] = (
     ("scripts/lint-rust.py", r'name = "proof"', "A crate that it makes and throws away"),
     ("scripts/windows-pwsh-aliases.txt", r"^# pwsh version", "Where a list was taken from"),
     ("pyrightconfig.json", r'^  "pythonVersion": "', "check.py holds it to ruff.toml's"),
+    (
+        "scripts/live/windows-fleet-rust.json",
+        r'^  "agentspace-[a-z0-9-]+/[a-z0-9_]+": [0-9]+\.[0-9]+,?$',
+        "Measured seconds for a Rust test program, including those named for release",
+    ),
     ("scripts/live/windows-fleet-*", r"^ *\$pythonVersion ?= ?'", "check.py holds it to its own header's"),
     (
         "box/windows/agentspace-gpu.ps1",

@@ -7276,8 +7276,9 @@ were in its environment. **No case reaches Tailscale.**
   of the search of the files, and the inputs are judged call by call.
 - **A failure's reason never holds a made-up secret**: its name stands in its place, before [the shared
   mask](#the-shared-mask).
-- **The real clock runs.** `curl-slow` takes over a minute, and `viewer-broken` a little over 5 minutes, which is how long a part
-  of the GPU setup is tried again.
+- **The real clock runs.** `curl-slow` takes over a minute. For `viewer-broken` alone, the case sets
+  `AGENTSPACE_VIEWER_TEST_FIVE=1` alongside the AWS stand-in. A debug build then ends the viewer check after five failures.
+  A release build retries for five minutes. The GPU setup's Rust test checks that deadline on a fake clock.
 - **The plants are `ts1` to `ts42`**, one fault each, named in the results' tags. They are in
   `conformance/operator/plants/patches`, and that folder's README, "The v1.15 Tailscale plants", gives each one's fault, tag and
   what else fails under it.
@@ -7730,7 +7731,7 @@ account and user. **No case reaches AWS.**
 | Cases | What they show |
 |---|---|
 | AR1 | The command's help, byte for byte, by `-h` and `--help`, with other parameters before it |
-| AR2 to AR4 | `-Check` refused on each of the seventeen other commands; each other parameter refused for `aws-roles`; `-Check` with `-Remove`, `-Check` twice and a letter after `-Remove` |
+| AR2 to AR4 | `-Check` refused on every other command; each other parameter refused for `aws-roles`; `-Check` with `-Remove`, `-Check` twice and a letter after `-Remove` |
 | AR5, AR6 | Making and `-Remove` with no console, with and without `-Quiet`, with stdin closed and with `yes` piped, with and without a settings file: exit 1, the one line, the AWS CLI never started, the file and its folder unchanged |
 | AR7 to AR9 | `-Check` with everything as made: the four lines, exit 0, the nine reads in order and no other call, the answers' documents in another order and spacing; with `-Quiet`; for an IAM user with a path |
 | AR10 to AR18 | Each way a role differs, for both roles, and several at once in their order |

@@ -533,6 +533,13 @@ class Versions(unittest.TestCase):
             self.assertEqual(code, 2, text)
             self.one(kinds, "Unknown", f"setup.sh:1: {text}")
 
+    def test_a_release_programs_seconds_are_not_a_version(self):
+        table = "scripts/live/windows-fleet-rust.json"
+        seconds = '  "agentspace-cli/lease_release": 1.0,\n'
+        self.assertEqual(self.run_it({table: seconds}), (0, {}))
+        self.assertEqual(self.run_it({"another.json": seconds})[0], 2)
+        self.assertEqual(self.run_it({"another.json": "", table: '  "release": 1.0,\n'})[0], 2)
+
     def test_prose_and_tests_hold_no_pin(self):
         text = "tool_version=1.2.3\n"
         self.assertEqual(self.run_it({"README.md": text, "a/tests/x.rs": text, "scripts/test-a.py": text}), (0, {}))
@@ -632,6 +639,11 @@ LOOSENED = {
         'any("next_page_token" in one for one in said)',
         "False",
         "test_a_part_of_an_answer_is_no_answer",
+    ),
+    "Any release line mistaken for test time": (
+        '"scripts/live/windows-fleet-rust.json",',
+        '"*.json",',
+        "test_a_release_programs_seconds_are_not_a_version",
     ),
     "Unknown forms passed over": ("at not in known and", "False and", "test_a_pin_that_no_rule_knows_is_named"),
     "Exit 0 for the unknown": (
