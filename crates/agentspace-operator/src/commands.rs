@@ -910,8 +910,7 @@ struct Described {
     /// The root volume's ID, absent only on a stopped machine without
     /// a boot disk or an instance that is going away ([`going_away`]).
     volume_id: Option<String>,
-    /// The `LaunchTime` text, as the answer holds it: read by `status -All` for a host that gets a
-    /// `Guard` line, and by no other command line (operator.md, status -All).
+    /// The exact launch identifies a boot snapshot and dates the guard's stop.
     launch_time: Option<String>,
 }
 
@@ -953,6 +952,10 @@ impl Described {
         })
     }
 
+    fn needs_snapshot(&self) -> bool {
+        self.volume_id.is_none() && self.state == "stopped"
+    }
+
     fn is_running(&self) -> bool {
         self.state == "running"
     }
@@ -988,7 +991,12 @@ fn describe_instance(
         output: Output::Json,
     })?;
     let element = answer.pointer("/Reservations/0/Instances/0");
-    Described::of(element.unwrap_or(&Value::Null), with_type)
+    let value = element.unwrap_or(&Value::Null);
+    let instance = Described::of(value, with_type)?;
+    if with_type && instance.needs_snapshot() && value["InstanceId"] != id {
+        return Err(unexpected(DESCRIBE_INSTANCES, ROOT_VOLUME_ID));
+    }
+    Ok(instance)
 }
 
 /// One `ec2 describe-volumes --volume-ids <vol>` (JSON): `Volumes[0].Size`, in GiB.
@@ -1027,9 +1035,38 @@ struct Reading {
     instance: Described,
     /// The root volume's size in GiB. `None` only for an instance with no `volume_id`.
     volume_size: Option<i64>,
+    /// A verified boot snapshot for a stopped host with no root mapping.
+    away: Option<String>,
     /// Whether Session Manager reports the agent `Online`. `None` for an instance that is not
     /// `running`, which it is not asked about.
     online: Option<bool>,
+}
+
+impl Reading {
+    fn record_snapshot(
+        &mut self,
+        parts: &Parts,
+        host: &HostRef,
+        snapshots: &agentspace_driver_ec2::limits::boot::Regional,
+    ) -> Result<(), Failure> {
+        use agentspace_sync::boot_disk::{State, saved_state};
+
+        let absent = || unexpected(DESCRIBE_INSTANCES, ROOT_VOLUME_ID);
+        let launch = self.instance.launch_time.as_deref().ok_or_else(absent)?;
+        let items = snapshots
+            .get(&host.host_name())
+            .ok_or_else(absent)?
+            .as_ref()
+            .map_err(Failure::clone)?;
+        let State::Away { gib, of, since } = saved_state(items, &self.id, launch) else {
+            return Err(absent());
+        };
+        self.away = Some(format!(
+            "put away, {gib:.1} of {of} GiB, since {}",
+            parts.reach.clock_time(since)
+        ));
+        Ok(())
+    }
 }
 
 /// `status -Host`'s reading of its one host, a call at a time.
@@ -1047,12 +1084,18 @@ fn read_host(parts: &Parts, host: &HostRef) -> Result<Reading, Failure> {
     } else {
         None
     };
-    Ok(Reading {
+    let mut reading = Reading {
         id,
         instance,
         volume_size,
+        away: None,
         online,
-    })
+    };
+    if reading.instance.needs_snapshot() {
+        let snapshots = agentspace_sync::boot_disk::regional(parts.aws, &host.region)?;
+        reading.record_snapshot(parts, host, &snapshots)?;
+    }
+    Ok(reading)
 }
 
 /// `status` (operator.md, status): the host's name, last use when known and five lines about the
@@ -1093,7 +1136,10 @@ fn report_status(
     let disk = match (&instance.volume_id, reading.volume_size) {
         // `gp3` is a constant (operator.md, status; Q16).
         (Some(volume_id), Some(size)) => format!("{size} GiB gp3 ({volume_id})"),
-        (None, _) if instance.state == "stopped" => "no boot disk".to_string(),
+        (None, _) if instance.needs_snapshot() => reading
+            .away
+            .clone()
+            .ok_or_else(|| unexpected(DESCRIBE_INSTANCES, ROOT_VOLUME_ID))?,
         _ => "-".to_string(),
     };
     let ssm = match reading.online {

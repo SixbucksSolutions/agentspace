@@ -17,6 +17,8 @@
 //! (operator.md, guard, Its streams), so the [`Say`] the operator hands the guard MUST print
 //! `warning` whatever `-Quiet` says, and suppress `progress` alone.
 
+mod boot;
+mod boot_attention;
 mod storage;
 
 use std::cell::Cell;
@@ -25,8 +27,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use agentspace_box::{
-    Clock, Described, Horizon, HorizonRead, SystemClock, describe_hosts, instance_id_from_stack,
-    read_horizon, refused_horizon, send_horizon_on, stop_host, unsent_horizon,
+    Clock, Described, Horizon, HorizonRead, SystemClock, describe_hosts_with,
+    instance_id_from_stack, read_horizon, refused_horizon, send_horizon_on, stop_host,
+    unsent_horizon,
 };
 use agentspace_hosts::{
     HostKey, HostState, Hosts, HostsError, guard_lock_path, host_run_lock_path_keyed, hosts_path,
@@ -311,6 +314,20 @@ fn execute_with(
     pick: Pick<'_>,
     clock: &dyn Clock,
 ) -> Result<Report, Failure> {
+    execute_with_time(input, say, aws, pick, clock, &|region| {
+        agentspace_sync::disks_end::ec2_time(region, &input.ctx.system_root)
+    })
+}
+
+fn execute_with_time(
+    input: &Input,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    pick: Pick<'_>,
+    clock: &dyn Clock,
+    aws_time: &dyn Fn(&str) -> Option<i64>,
+) -> Result<Report, Failure> {
+    let pass = boot::Pass::new(input, aws, clock, aws_time);
     let home = &input.ctx.home;
     let mut run = Run {
         say,
@@ -405,6 +422,7 @@ fn execute_with(
         }
     }
     let mut by_region: Vec<(Vec<usize>, Vec<Described>)> = Vec::new();
+    let mut observed = std::collections::BTreeMap::new();
     for region in regions {
         // The positions in `to_decide` of the hosts in this region.
         let at: Vec<usize> = (0..to_decide.len())
@@ -417,7 +435,13 @@ fn execute_with(
         if ids.is_empty() {
             continue;
         }
-        let described = match describe_hosts(aws, region, &ids) {
+        let described = match describe_hosts_with(aws, region, &ids, |index, row| {
+            if let Some(machine) =
+                agentspace_sync::boot_disk::Observation::from_row(row, ids[index])
+            {
+                observed.insert(decided[at[index]], machine);
+            }
+        }) {
             Ok(described) => described,
             Err(f) => return Err(missed(&run, "describe", f)),
         };
@@ -671,6 +695,8 @@ fn execute_with(
     // A failed second read leaves every remaining host for the next pass.
     if unread_again.is_none() {
         storage::check(input, &hosts, &leases, aws, &mut run)?;
+        pass.check(&hosts, &leases, &observed, &mut run)
+            .map_err(|error| run.ends("boot-disk", error))?;
     }
 
     // Step 8: the closing line. A line the log dropped was said once, at the first drop, and the
@@ -779,6 +805,9 @@ mod tests {
 mod flow_tests {
     include!("named_host_run.rs");
     include!("disk_end_run.rs");
+    mod boot {
+        include!("boot_run.rs");
+    }
 
     use super::*;
     use agentspace_operator_api::{AwsError, Call, CallerLine, Context, Mode};

@@ -144,11 +144,10 @@ fn reported_with_no_disk(record: &Record, n: u8, state: &str) -> Vec<String> {
         .position(|l| l.starts_with("Disk      "))
         .unwrap();
     lines[disk] = if state == "stopped" {
-        "Disk      no boot disk"
+        saved_line()
     } else {
-        "Disk      -"
-    }
-    .to_string();
+        "Disk      -".to_string()
+    };
     lines
 }
 /// Its report when its part failed.
@@ -343,6 +342,7 @@ fn a_stopped_host_without_its_boot_disk_is_reported_but_omitted_from_the_volume_
             instances(vec![element(1, "running"), away, element(3, "stopped")]),
             volumes(vec![volume_element(1), volume_element(3)]),
             agents(vec![agent(1)]),
+            ok(json!({"Snapshots":[boot_snapshot("project2", &id(2))]})),
         ],
     );
     assert_eq!(
@@ -351,6 +351,7 @@ fn a_stopped_host_without_its_boot_disk_is_reported_but_omitted_from_the_volume_
             describe_instances(DEFAULT_REGION, &[1, 2, 3]),
             describe_volumes(DEFAULT_REGION, &[1, 3]),
             describe_agents(DEFAULT_REGION, &[1]),
+            format!("{DEFAULT_REGION} {BOOT_READ}"),
         ]
     );
     ran.assert_report(
@@ -361,6 +362,46 @@ fn a_stopped_host_without_its_boot_disk_is_reported_but_omitted_from_the_volume_
         ],
         0,
         "one boot disk put away",
+    );
+}
+
+#[test]
+fn stopped_hosts_share_one_snapshot_read_and_only_the_one_without_a_save_fails() {
+    let hosts = [host(1), host(2), host(3)];
+    let machines = (1..=3)
+        .map(|n| {
+            let mut machine = element(n, "stopped");
+            machine["BlockDeviceMappings"] = json!([]);
+            machine
+        })
+        .collect();
+    let ran = status_all(
+        &hosts,
+        vec![
+            instances(machines),
+            ok(
+                json!({"Snapshots":[boot_snapshot("project3",&id(3)),boot_snapshot("project1",&id(1))]}),
+            ),
+        ],
+    );
+    assert_eq!(
+        ran.calls,
+        [
+            describe_instances(DEFAULT_REGION, &[1, 2, 3]),
+            format!("{DEFAULT_REGION} {BOOT_READ}")
+        ]
+    );
+    ran.assert_report(
+        vec![
+            reported_with_no_disk(&hosts[0], 1, "stopped"),
+            failed(
+                &hosts[1],
+                &unexpected_instance("BlockDeviceMappings[].Ebs.VolumeId"),
+            ),
+            reported_with_no_disk(&hosts[2], 3, "stopped"),
+        ],
+        1,
+        "one missing boot save",
     );
 }
 

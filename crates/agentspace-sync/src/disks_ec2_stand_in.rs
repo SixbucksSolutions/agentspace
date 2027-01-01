@@ -266,6 +266,14 @@ impl Ec2 {
         };
         let number = |name: &str| of(name).map(|n| n.parse::<i64>().unwrap());
         match call.operation {
+            "describe-snapshots"
+                if call
+                    .args
+                    .iter()
+                    .any(|a| a.starts_with("Name=tag:agentspace-boot,Values=")) =>
+            {
+                return Ok(json!({"Snapshots": []}));
+            }
             "describe-volumes" => {
                 let asked = format!("Name=tag:agentspace-platform,Values={}", self.platform);
                 if !call.args.contains(&asked.as_str()) {

@@ -4,8 +4,9 @@
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! **A region is read once, whole, when the report reaches its first host that needs AWS, and by at
-//! most three calls**, however many hosts it holds: [`read`]'s one `instances_by_id`, one
-//! `volumes_by_id` and one `instance_information_by_id`. Beside them is only the stack's read of a
+//! most four calls**, however many hosts it holds: [`read`]'s one `instances_by_id`, one
+//! `volumes_by_id` and one `instance_information_by_id`. A stopped host
+//! without a root adds one regional read of boot snapshots (D268 J17). Beside them is only the stack's read of a
 //! `ready` record that holds no instance ID. Every other region is read when its own first host is
 //! reached, so a region's failed call costs that region's hosts alone.
 //!
@@ -78,6 +79,7 @@ fn read(parts: &Parts, hosts: &[HostRef], region: &str) -> Result<Vec<HostResult
                     instance: Described::of(element, true)?,
                     id,
                     volume_size: None,
+                    away: None,
                     online: None,
                 })
             });
@@ -108,6 +110,21 @@ fn read(parts: &Parts, hosts: &[HostRef], region: &str) -> Result<Vec<HostResult
         }
         Ok(())
     });
+    if readings
+        .iter()
+        .any(|(_, result)| result.as_ref().is_ok_and(|r| r.instance.needs_snapshot()))
+    {
+        let snapshots = unless_signed_out(agentspace_sync::boot_disk::regional(parts.aws, region))?;
+        for (at, result) in &mut readings {
+            if let Ok(reading) = result
+                && reading.instance.needs_snapshot()
+                && let Err(error) = answered(&snapshots)
+                    .and_then(|items| reading.record_snapshot(parts, &hosts[*at], items))
+            {
+                *result = Err(error);
+            }
+        }
+    }
     Ok(readings)
 }
 

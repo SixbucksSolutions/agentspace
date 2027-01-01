@@ -130,3 +130,53 @@ pub fn read(aws: &dyn Aws, region: &str, key: &HostKey) -> Result<Vec<Snapshot>,
         })
         .collect()
 }
+
+/// A read for selection and status only. An operation on a snapshot
+/// always goes back to AWS for the single host under its run lock.
+pub type Regional = BTreeMap<String, Result<Vec<Snapshot>, Failure>>;
+
+/// One region's boot snapshots. A malformed snapshot fails its own
+/// host's report. An answer that cannot be partitioned fails the read.
+pub fn regional(aws: &dyn Aws, region: &str) -> Result<Regional, Failure> {
+    if !agentspace_state::is_region(region) {
+        return Err(uncertain());
+    }
+    let answer = aws
+        .call(&Call {
+            region,
+            service: "ec2",
+            operation: "describe-snapshots",
+            args: &[
+                "--owner-ids",
+                "self",
+                "--filters",
+                "Name=tag-key,Values=agentspace-boot",
+            ],
+            output: Output::Json,
+        })
+        .map_err(Failure::from)?;
+    if !answer["NextToken"].is_null() {
+        return Err(uncertain());
+    }
+    let mut result = Regional::new();
+    let mut seen = BTreeSet::new();
+    for row in answer["Snapshots"].as_array().ok_or_else(uncertain)? {
+        let host = row["Tags"]
+            .as_array()
+            .and_then(|tags| tags.iter().find(|tag| tag["Key"] == "agentspace-boot"))
+            .and_then(|tag| tag["Value"].as_str())
+            .ok_or_else(uncertain)?;
+        let entry = result.entry(host.into()).or_insert_with(|| Ok(Vec::new()));
+        if let Some(snapshot) = parse(row, host) {
+            if !seen.insert(snapshot.id.clone()) {
+                return Err(uncertain());
+            }
+            if let Ok(items) = entry {
+                items.push(snapshot);
+            }
+        } else {
+            *entry = Err(uncertain());
+        }
+    }
+    Ok(result)
+}

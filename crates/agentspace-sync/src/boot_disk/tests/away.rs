@@ -293,3 +293,24 @@ fn a_lost_detach_reply_after_a_launch_change_leaves_the_source_for_repair() {
     assert_eq!(w.count("attach-volume"), 0);
     assert_eq!(w.volumes.borrow().len(), 1);
 }
+
+#[test]
+fn growing_a_returned_root_before_start_is_not_a_stalled_save() {
+    for from_source in [false, true] {
+        let mut w = World::linux();
+        if from_source {
+            w.detach();
+        } else {
+            w.away();
+        }
+        w.back().unwrap();
+        w.grow();
+        let before = w.changes.get();
+        assert_eq!(
+            w.put(true),
+            Step::Nothing("The disk came back without a start since.")
+        );
+        assert_eq!(w.changes.get(), before);
+        w.ready();
+    }
+}

@@ -217,7 +217,7 @@ $script:SrCommands = @{
   shared  = @{ Args = @('shared', '-Region', 'us-east-2'); Region = 'us-east-2'; Exit = 0; Stack = 'cloudformation deploy'
     Calls = @('cloudformation describe-stacks', 'cloudformation deploy', 'cloudformation describe-stacks') }
   retire  = @{ Args = @('retire', '-Host', 'agentspace', '-Confirm', 'agentspace'); Region = 'us-west-2'; Exit = 0; Stack = 'cloudformation delete-stack'
-    Calls = @('ec2 describe-volumes', 'ec2 describe-snapshots', 'cloudformation describe-stacks', 'cloudformation delete-stack', 'cloudformation describe-stacks') }
+    Calls = @('ec2 describe-volumes', 'ec2 describe-snapshots', 'cloudformation describe-stacks', 'cloudformation delete-stack', 'cloudformation describe-stacks', 'ec2 describe-volumes', 'ec2 describe-snapshots') }
 }
 # The arguments of Calls by command of each command's stack call.
 function Get-SrStackArgs([string]$Command) {

@@ -4,7 +4,7 @@ use super::*;
 use crate::testing::{FakeAws, FakeClock, FakeReach, FakeRemote, FakeSay, TempHome};
 use crate::{Outcome, Parsed, dispatch, parse};
 use agentspace_ca::CaEnv;
-use agentspace_hosts::{HostState, Hosts, LINUX_ARM64, host_dir_keyed};
+use agentspace_hosts::{HostKey, HostState, Hosts, LINUX_ARM64, host_dir_keyed};
 use agentspace_state::format_time;
 use serde_json::{Value, json};
 use std::fs;

@@ -2,8 +2,7 @@
 //! RFC 2119 keywords apply. The command MUST hold provision.lock from the
 //! lease check through the step. No AWS call MAY hold the lease lock.
 
-use agentspace_hosts::{HostKey, existing_run_lock_keyed, lease_on_host, try_run_lock_keyed};
-use agentspace_state::{Ends, ends, is_live};
+use agentspace_hosts::{existing_run_lock_keyed, try_run_lock_keyed};
 use agentspace_sync::boot_disk::{self, Back, Host, State, Step};
 use agentspace_sync::disks_end;
 
@@ -18,41 +17,6 @@ fn held(why: &str) -> Failure {
 
 fn unknown() -> Failure {
     held("The host or its stack could not be verified.")
-}
-
-/// No missing or partial lease file can authorize a step. A due end
-/// belongs to the data disk command even on a manual put-away.
-fn check_leases(
-    parts: &Parts,
-    key: &HostKey,
-    state: &std::path::Path,
-    dry_run: bool,
-    putting_away: bool,
-) -> Result<Option<i64>, Failure> {
-    let unreadable = || held("The lease file could not be read whole.");
-    if dry_run && !state.join("leases.lock").is_file() {
-        return Err(held("The lease lock is missing."));
-    }
-    let _lease_lock = agentspace_state::lock(state).map_err(|_| unreadable())?;
-    let bytes =
-        agentspace_state::read_state(&state.join("leases.json")).map_err(|_| unreadable())?;
-    let file = agentspace_state::parse(&bytes).map_err(|_| unreadable())?;
-    let now = status::unix_seconds(parts.clock.utc_now());
-    if putting_away {
-        if file
-            .leases
-            .iter()
-            .any(|r| lease_on_host(r, key) && is_live(r, now))
-        {
-            return Err(held("The host has a live lease."));
-        }
-        if let Ends::Due { end, .. } = ends(&file.leases, key, now)
-            && !disks_end::is_done(&parts.ctx.home, key, end)
-        {
-            return Ok(None);
-        }
-    }
-    Ok(Some(now))
 }
 
 pub(crate) fn run(parts: &Parts, request: &Request) -> Result<(), Failure> {
@@ -85,7 +49,11 @@ pub(crate) fn run(parts: &Parts, request: &Request) -> Result<(), Failure> {
     }
     let state = parts.reach.lease_state_dir(parts.ctx);
     let putting_away = matches!(action, BootDiskAction::PutAway { .. });
-    let Some(now) = check_leases(parts, &key, &state, dry_run, putting_away)? else {
+    let Some(now) = boot_disk::check_leases(home, &state, &key, dry_run, putting_away, || {
+        status::unix_seconds(parts.clock.utc_now())
+    })
+    .map_err(held)?
+    else {
         parts.report.report(&format!(
             "Waiting: The data disk end is not complete. {NEXT}"
         ));

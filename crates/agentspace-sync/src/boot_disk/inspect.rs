@@ -74,6 +74,10 @@ fn text<'a>(row: &'a Value, key: &str) -> Option<&'a str> {
 
 fn machine(answer: &Value, id: &str) -> Option<Machine> {
     let row = only(&only(&answer["Reservations"])?["Instances"])?;
+    machine_row(row, id)
+}
+
+pub(super) fn machine_row(row: &Value, id: &str) -> Option<Machine> {
     let name = text(row, "RootDeviceName")?;
     let launch = text(row, "LaunchTime")?;
     aws_instant(launch)?;

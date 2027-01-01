@@ -1,5 +1,5 @@
 //! `retire` (docs/operator.md, retire; D104): removes one host for good, its stack by
-//! CloudFormation's delete, waited on to the end, then its laptop files and its record.
+//! CloudFormation's delete, waited on to the end, then its boot resources, laptop files and record.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -21,6 +21,8 @@
 //!   CLI is the pinned [`Aws`], the test seam's included.
 //! - Nothing is written to stdout: every line goes through the pinned `Say`, so `-Quiet` hides every
 //!   line that is not a failure (pin P20).
+
+mod boot;
 
 use std::fs;
 use std::io::ErrorKind;
@@ -61,7 +63,8 @@ const SHARING_VIOLATION: i32 = 32;
 
 /// The files of a host's folder that `retire` removes, but its `provision.lock` (operator.md,
 /// retire, step 9.3; state.md, A host's folder). Every other file there is a person's (pin P20).
-const FOLDER_FILES: [&str; 7] = [
+const FOLDER_FILES: [&str; 8] = [
+    "boot-disk.json",
     "id_ed25519",
     "id_ed25519.pub",
     "id_ed25519-cert.pub",
@@ -207,6 +210,10 @@ fn retire_the_recorded(
             wait_for_the_delete(parts, key, &region, &stack)?;
         }
     }
+
+    // Even when the stack was gone on entry, a cut can have left the
+    // detached source, a restored volume or a boot snapshot (D268 J19).
+    boot::remove(parts, key, record)?;
 
     // Step 9: the laptop files.
     let mut tally = Tally::default();
@@ -672,6 +679,7 @@ fn remove_folder_files(home: &Path, key: &HostKey, tally: &mut Tally) -> Result<
         if is_temporary(&name, "sign-", ".pub")
             || is_temporary(&name, "sign-", "-cert.pub")
             || is_temporary(&name, "localswim-pushed.json.", ".tmp")
+            || is_temporary(&name, "boot-disk.json.", ".tmp")
             || is_temporary(&name, FILE_START, FILE_END)
         {
             remove_file(&dir.join(name), tally)?;

@@ -9,6 +9,7 @@
 //! inventory cannot reveal an offline write on another machine.
 
 mod stack;
+pub use agentspace_driver_ec2::limits::boot::regional;
 pub use stack::instance_id;
 
 use std::path::Path;
@@ -56,6 +57,45 @@ pub enum State {
 }
 
 const UNKNOWN: &str = "The boot disk could not be verified.";
+
+/// No missing or partial lease file can authorize a step. A due end
+/// belongs to the data disk command even on a manual put-away.
+pub fn check_leases(
+    home: &Path,
+    state: &Path,
+    key: &HostKey,
+    dry_run: bool,
+    putting_away: bool,
+    now: impl FnOnce() -> i64,
+) -> Result<Option<i64>, &'static str> {
+    use agentspace_hosts::lease_on_host;
+    use agentspace_state::{Ends, ends, is_live};
+
+    let unreadable = || "The lease file could not be read whole.";
+    if dry_run && !state.join("leases.lock").is_file() {
+        return Err("The lease lock is missing.");
+    }
+    let _lease_lock = agentspace_state::lock(state).map_err(|_| unreadable())?;
+    let bytes =
+        agentspace_state::read_state(&state.join("leases.json")).map_err(|_| unreadable())?;
+    let file = agentspace_state::parse(&bytes).map_err(|_| unreadable())?;
+    let now = now();
+    if putting_away {
+        if file
+            .leases
+            .iter()
+            .any(|r| lease_on_host(r, key) && is_live(r, now))
+        {
+            return Err("The host has a live lease.");
+        }
+        if let Ends::Due { end, .. } = ends(&file.leases, key, now)
+            && !crate::disks_end::is_done(home, key, end)
+        {
+            return Ok(None);
+        }
+    }
+    Ok(Some(now))
+}
 
 /// Takes at most one step. A manual request skips only the delay.
 pub fn put_away(host: &Host<'_>, by_hand: bool) -> Step {
@@ -112,7 +152,16 @@ pub fn read(host: &Host<'_>) -> State {
     }
     if machine.state == "stopped"
         && let Ok(items) = inventory(host)
-        && let Ok(Some(saved)) = put::selected(&items, &machine)
+    {
+        return saved_state(&items, &machine.id, &machine.launch);
+    }
+    State::Held(UNKNOWN)
+}
+
+/// Match a stopped machine with an empty root slot against a batch inventory.
+/// The caller has already checked the root device and the machine's state.
+pub fn saved_state(items: &[Snapshot], instance: &str, launch: &str) -> State {
+    if let Ok(Some(saved)) = put::matching(items, instance, launch)
         && saved.state == "completed"
         && let Ok(gib) = put::usage(saved)
     {
@@ -171,6 +220,7 @@ pub fn cleanup(host: &Host<'_>, last_success: i64) -> Result<bool, Failure> {
             return Err(fail(UNKNOWN));
         }
         put::change(host, "delete-snapshot", &["--snapshot-id", &saved.id])?;
+        log(host, "cleaned", saved.size);
         return Ok(true);
     }
     Ok(false)
@@ -197,6 +247,7 @@ fn initialized(host: &Host<'_>, id: &str) -> Result<bool, Failure> {
 
 mod inspect;
 mod note;
+pub use note::Observation;
 mod put;
 mod restore;
 #[cfg(test)]

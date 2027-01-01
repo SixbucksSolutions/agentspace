@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/boot_disk/note.rs b/crates/agentspace-sync/src/boot_disk/note.rs
+--- a/crates/agentspace-sync/src/boot_disk/note.rs
++++ b/crates/agentspace-sync/src/boot_disk/note.rs
+@@ -68,5 +68,5 @@
+             return Err("The two clocks could not be verified within five minutes.");
+         }
+-        if !save(host, Some((&self.0, host.now)), "observed") {
++        if !save(host, Some((&self.0, agentspace_driver_ec2::limits::kept::aws_instant(&self.0.launch).unwrap().0)), "observed") {
+             return Err("The boot disk observation could not be recorded.");
+         }

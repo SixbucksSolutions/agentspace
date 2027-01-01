@@ -11,6 +11,9 @@
 //! Windows only.
 
 use super::*;
+
+#[path = "boot_tests.rs"]
+mod boot_tests;
 use crate::testing::{FakeRemote, FakeSay, TempHome};
 use crate::{Outcome, Parsed, dispatch, parse};
 use agentspace_box::Clock;
@@ -130,6 +133,13 @@ impl Aws for HookAws<'_> {
         self.calls.borrow_mut().push(line.clone());
         self.regions.borrow_mut().push(call.region.to_string());
         (self.hook)(&line);
+        if line.contains("Name=tag:agentspace-boot,Values=") {
+            return match call.operation {
+                "describe-volumes" => Ok(json!({"Volumes": []})),
+                "describe-snapshots" => Ok(json!({"Snapshots": []})),
+                _ => panic!("Unexpected boot inventory operation"),
+            };
+        }
         self.answers
             .borrow_mut()
             .pop_front()
@@ -151,6 +161,20 @@ fn gone() -> Result<Value, AwsError> {
 fn disk_read(platform: &str) -> String {
     format!(
         "ec2 describe-volumes --filters Name=tag:agentspace-project,Values=demo Name=tag:agentspace-platform,Values={platform}"
+    )
+}
+
+fn boot_volumes(key: &HostKey) -> String {
+    format!(
+        "ec2 describe-volumes --filters Name=tag:agentspace-boot,Values={}",
+        key.host_name()
+    )
+}
+
+fn boot_snapshots(key: &HostKey) -> String {
+    format!(
+        "ec2 describe-snapshots --owner-ids self --filters Name=tag:agentspace-boot,Values={}",
+        key.host_name()
     )
 }
 
@@ -275,6 +299,8 @@ impl World {
             "id_ed25519.pub",
             "id_ed25519-cert.pub",
             "provision.log",
+            "boot-disk.json",
+            "boot-disk.json.abc123.tmp",
             "localswim-pushed.json",
             "sign-00ff.pub",
             "sign-00ff-cert.pub",
@@ -636,6 +662,8 @@ fn a_retire_deletes_the_stack_waits_and_removes_the_files_then_the_record() {
             describe.clone(),
             describe.clone(),
             describe,
+            boot_volumes(&w.key),
+            boot_snapshots(&w.key),
         ]
     );
     assert_eq!(lines, the_retire_lines(&w, &stack));
@@ -675,7 +703,7 @@ fn a_host_in_another_region_is_retired_in_it_and_the_line_names_it() {
     let aws = HookAws::new(vec![status("CREATE_COMPLETE"), deleted(), gone()]);
     let (result, lines) = w.retire(&aws, &TestClock::default(), false);
     result.unwrap();
-    assert_eq!(*aws.regions.borrow(), ["eu-west-3"; 4]);
+    assert_eq!(*aws.regions.borrow(), ["eu-west-3"; 6]);
     assert_eq!(
         lines[0],
         format!(
@@ -704,6 +732,8 @@ fn a_retire_never_names_the_stack_that_hosts_share() {
                 describe.clone(),
                 format!("cloudformation delete-stack --stack-name {stack}"),
                 describe,
+                boot_volumes(&w.key),
+                boot_snapshots(&w.key),
             ],
             "{platform}"
         );
@@ -827,7 +857,7 @@ fn a_provision_lock_let_go_of_within_the_wait_is_taken() {
         );
         let (result, lines) = w.retire(&aws, &clock, false);
         result.unwrap();
-        assert_eq!(aws.calls().len(), if recorded { 2 } else { 0 });
+        assert_eq!(aws.calls().len(), if recorded { 4 } else { 0 });
         assert_eq!(lines[0], WAITING);
         assert_eq!(lines.iter().filter(|l| *l == WAITING).count(), 1);
         assert_eq!(clock.slept(), vec![Duration::from_secs(1); 3]);
@@ -1092,7 +1122,7 @@ fn every_refusal_is_before_any_aws_call_and_the_type_goes_only_once_all_have_pas
     let (result, _) = w.retire(&aws, &TestClock::default(), false);
     result.unwrap();
     let seen = seen.borrow().clone();
-    assert_eq!(seen.len(), 5);
+    assert_eq!(seen.len(), 7);
     assert_eq!(seen[0].0, "describe-volumes");
     for (n, (call, instance_type, lease_lock_free, hosts_lock_free, run_lock_held)) in
         seen.into_iter().enumerate()
@@ -1157,6 +1187,8 @@ fn a_stack_that_is_gone_is_not_deleted_and_its_record_and_files_are_removed() {
             vec![
                 disk_read(LINUX_ARM64),
                 format!("cloudformation describe-stacks --stack-name {stack}"),
+                boot_volumes(&w.key),
+                boot_snapshots(&w.key),
             ],
             "{n}"
         );
@@ -1196,6 +1228,8 @@ fn a_stack_already_being_deleted_is_waited_for_with_no_delete_call() {
             describe.clone(),
             describe.clone(),
             describe,
+            boot_volumes(&w.key),
+            boot_snapshots(&w.key),
         ]
     );
     assert_eq!(
@@ -1453,7 +1487,7 @@ fn a_file_that_cannot_be_removed_fails_with_the_record_kept_and_a_rerun_finishes
     result.unwrap();
     assert_eq!(
         aws.calls().len(),
-        2,
+        4,
         "The rerun finds no stack, and deletes nothing"
     );
     assert!(lines.last().unwrap().starts_with("Retired 'demo'"));
@@ -2394,17 +2428,19 @@ fn named_host_retire() {
     let (result, lines) = w.retire(&aws, &TestClock::default(), false);
     result.unwrap();
     let calls = aws.calls();
-    assert_eq!(calls.len(), 4);
+    assert_eq!(calls.len(), 6);
     assert!(calls[0].starts_with(&disk_read(LINUX_ARM64)));
     let describe = "cloudformation describe-stacks --stack-name agentspace-host-demo--build";
     assert_eq!(
-        &calls[1..],
+        &calls[1..4],
         [
             describe,
             "cloudformation delete-stack --stack-name agentspace-host-demo--build",
             describe,
         ]
     );
+    assert_eq!(calls[4], boot_volumes(&w.key));
+    assert_eq!(calls[5], boot_snapshots(&w.key));
     assert_eq!(lines, the_retire_lines(&w, &removed.stack));
     assert!(w.left().is_empty());
     assert!(w.hosts() == kept);
