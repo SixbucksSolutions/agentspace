@@ -8524,7 +8524,7 @@ generation is complete or the disk ends.
 
 The list, `-Add`, `-Rename`, `-Remove`, `retire` and the project's limit also read
 `ec2 describe-snapshots --owner-ids self` filtered by project and the `agentspace-kept`
-tag. The list shows saved disks without a volume after the volumes, with GiB and
+tag. The list sorts saved disks together with volumes. A saved disk without a volume shows GiB and
 `put away`, `saving` or `snapshot failed`. A disk counts once at its largest observed
 size, including during a save or return. It blocks retirement and is absent from
 `copy list`. A new disk MUST NOT take its name. Removing a disk with a kept snapshot

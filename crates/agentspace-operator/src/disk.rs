@@ -208,46 +208,70 @@ fn put_away<'a>(volumes: &[Disk], saved: &'a [Snapshot]) -> BTreeMap<&'a str, &'
     away
 }
 
+enum Listed<'a> {
+    Volume(&'a Disk),
+    Saved(&'a Snapshot),
+}
+
+impl Listed<'_> {
+    fn name(&self) -> &str {
+        match self {
+            Self::Volume(disk) => &disk.name,
+            Self::Saved(snapshot) => &snapshot.name,
+        }
+    }
+}
+
+fn inventory<'a>(disks: &'a [Disk], saved: &'a [Snapshot]) -> Vec<Listed<'a>> {
+    let mut rows: Vec<_> = disks
+        .iter()
+        .map(Listed::Volume)
+        .chain(put_away(disks, saved).into_values().map(Listed::Saved))
+        .collect();
+    // Letters D to G precede names, including a name that starts with a digit.
+    let order = |row: &Listed| disk_letter(row.name()).is_none();
+    rows.sort_by(|a, b| order(a).cmp(&order(b)).then_with(|| a.name().cmp(b.name())));
+    rows
+}
+
+fn saved_state(snapshot: &Snapshot) -> &'static str {
+    match snapshot.state.as_str() {
+        "completed" => "put away",
+        "pending" => "saving",
+        _ => "snapshot failed",
+    }
+}
+
 /// The host's disks on the report's channel, whatever `-Quiet` says, their labels in one column.
 fn list(parts: &Parts, host: &HostDisks) -> Result<(), Failure> {
     let disks = host.read()?;
     let saved = kept::read(parts.aws, host.region, host.key)?;
-    let away = put_away(&disks, &saved);
-    if disks.is_empty() && away.is_empty() {
+    let rows = inventory(&disks, &saved);
+    if rows.is_empty() {
         parts.report.report("Disks     none");
     }
-    let labels = disks
-        .iter()
-        .map(|disk| disk.label().len() + 1)
-        .chain(away.keys().map(|name| label(name).len() + 1));
+    let labels = rows.iter().map(|row| label(row.name()).len() + 1);
     let width = labels.max().unwrap_or(0).max(10);
-    for disk in &disks {
-        let state = match disk.state.as_str() {
-            "in-use" => "attached",
-            "available" => "not attached",
-            other => other,
+    for row in rows {
+        let details = match row {
+            Listed::Volume(disk) => {
+                let state = match disk.state.as_str() {
+                    "in-use" => "attached",
+                    "available" => "not attached",
+                    other => other,
+                };
+                let iops = disk.iops.map_or(String::new(), |n| format!(", {n} IOPS"));
+                let mbps = disk.mbps.map_or(String::new(), |n| format!(", {n} MiB/s"));
+                format!(
+                    "{} GiB {}{iops}{mbps} ({}), {state}",
+                    disk.gib, disk.kind, disk.id
+                )
+            }
+            Listed::Saved(snapshot) => format!("{} GiB, {}", snapshot.gib, saved_state(snapshot)),
         };
-        let iops = disk.iops.map_or(String::new(), |n| format!(", {n} IOPS"));
-        let mbps = disk.mbps.map_or(String::new(), |n| format!(", {n} MiB/s"));
-        parts.report.report(&format!(
-            "{:<width$}{} GiB {}{iops}{mbps} ({}), {state}",
-            disk.label(),
-            disk.gib,
-            disk.kind,
-            disk.id
-        ));
-    }
-    for snapshot in away.values() {
-        let state = match snapshot.state.as_str() {
-            "completed" => "put away",
-            "pending" => "saving",
-            _ => "snapshot failed",
-        };
-        parts.report.report(&format!(
-            "{:<width$}{} GiB, {state}",
-            label(&snapshot.name),
-            snapshot.gib
-        ));
+        parts
+            .report
+            .report(&format!("{:<width$}{details}", label(row.name())));
     }
     Ok(())
 }
@@ -843,20 +867,20 @@ pub(crate) fn refuse_a_host_with_disks(
 ) -> Result<(), Failure> {
     let disks = read(parts.aws, region, key, parts.say)?;
     let saved = kept::read(parts.aws, region, key)?;
-    let away = put_away(&disks, &saved);
-    let first = disks
-        .first()
-        .map(|disk| disk.name.as_str())
-        .or_else(|| away.keys().next().copied());
-    let named: Vec<String> = disks
+    let rows = inventory(&disks, &saved);
+    let named: Vec<String> = rows
         .iter()
-        .map(|disk| format!("{} ({} GiB)", disk.label(), disk.gib))
-        .chain(
-            away.values()
-                .map(|disk| format!("{} ({} GiB, put away)", label(&disk.name), disk.gib)),
-        )
+        .map(|row| match row {
+            Listed::Volume(disk) => format!("{} ({} GiB)", disk.label(), disk.gib),
+            Listed::Saved(disk) => format!(
+                "{} ({} GiB, {})",
+                label(&disk.name),
+                disk.gib,
+                saved_state(disk)
+            ),
+        })
         .collect();
-    let (Some(first), Some((last, rest))) = (first, named.split_last()) else {
+    let (Some(first), Some((last, rest))) = (rows.first(), named.split_last()) else {
         return Ok(());
     };
     let name = key.host_name();
@@ -867,7 +891,7 @@ pub(crate) fn refuse_a_host_with_disks(
     };
     Err(fail(format!(
         "agentspace: Host '{name}' still has {still}, so it is not retired. Remove it first with {}.",
-        remove_line(key, first, false)
+        remove_line(key, first.name(), false)
     )))
 }
 

@@ -85,6 +85,7 @@ struct Saved<'a> {
     world: &'a World,
     rows: RefCell<Vec<Value>>,
     reads: Cell<usize>,
+    hide_on_second_volume_read: Cell<Option<bool>>,
     changed: Cell<usize>,
     lose_reply: Cell<bool>,
 }
@@ -95,6 +96,7 @@ impl<'a> Saved<'a> {
             world,
             rows: RefCell::new(rows),
             reads: Cell::new(0),
+            hide_on_second_volume_read: Cell::new(None),
             changed: Cell::new(0),
             lose_reply: Cell::new(false),
         }
@@ -127,6 +129,12 @@ impl Aws for Saved<'_> {
     fn call(&self, call: &Call) -> Result<Value, AwsError> {
         if call.operation == "describe-volumes" {
             let mut answer = self.world.ec2.call(call)?;
+            if let Some(already_read) = self.hide_on_second_volume_read.get() {
+                if already_read {
+                    return Ok(json!({"Volumes":[]}));
+                }
+                self.hide_on_second_volume_read.set(Some(true));
+            }
             for v in answer["Volumes"].as_array_mut().unwrap() {
                 v["CreateTime"] = json!("2026-09-01T01:02:00Z");
             }
@@ -212,7 +220,7 @@ fn list_and_retire_count_each_put_away_disk_once_and_ignore_a_sibling() {
         );
         let list = aws.disk(&["-Quiet"]);
         list.result.unwrap();
-        assert!(list.lines.len() == 2);
+        assert!(list.lines.len() == 2 && list.lines[0].starts_with(disk));
         assert!(list.lines.iter().any(|line| line.starts_with(disk)
             && line.contains("64 GiB")
             && line.contains("put away")
@@ -403,4 +411,48 @@ fn a_volume_outlives_every_generation_during_an_explicit_remove() {
     }
     aws.disk(REMOVE).result.unwrap();
     assert!(aws.changed.get() == 2 && world.volumes()[0].state == "deleting");
+}
+
+#[test]
+fn a_lost_volume_read_never_creates_a_blank_disk_or_deletes_a_snapshot() {
+    for remove in [false, true] {
+        let world = World::windows(
+            "hidden-volume",
+            vec![vol(VOLUME, "D", 64).tagged("agentspace-platform", PLATFORM)],
+        );
+        let aws = Saved::new(&world, vec![generation(PLATFORM, "D", 1)]);
+        aws.hide_on_second_volume_read.set(Some(false));
+        let ran = if remove {
+            *world.ec2.instance_state.borrow_mut() = "stopped".into();
+            aws.disk(REMOVE)
+        } else {
+            aws.disk(&["-Add", "D", "-GiB", "64"])
+        };
+        assert!(ran.result.is_err() && ran.ssh.is_empty());
+        assert!(aws.changed.get() == 0);
+        let calls = world.ec2.calls();
+        assert!(
+            calls
+                .iter()
+                .filter(|s| s.contains("describe-volumes"))
+                .count()
+                == 2
+        );
+        assert!(!calls.iter().any(|s| is_change(s)));
+    }
+}
+
+#[test]
+fn a_running_host_cannot_lose_a_kept_volume_or_its_snapshot() {
+    let world = World::windows(
+        "kept-running",
+        vec![vol(VOLUME, "D", 64).tagged("agentspace-platform", PLATFORM)],
+    );
+    let aws = Saved::new(&world, vec![generation(PLATFORM, "D", 1)]);
+    assert!(aws.disk(REMOVE).result.is_err());
+    assert!(aws.changed.get() == 0 && !world.ec2.calls().iter().any(|s| is_change(s)));
+    *world.ec2.instance_state.borrow_mut() = "stopped".into();
+    world.ec2.volumes.borrow_mut()[0].more_tags.clear();
+    assert!(aws.disk(REMOVE).result.is_err());
+    assert!(aws.changed.get() == 0 && !world.ec2.calls().iter().any(|s| is_change(s)));
 }
