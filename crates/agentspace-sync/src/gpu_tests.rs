@@ -1647,9 +1647,14 @@ fn a_viewer_that_stays_broken_fails_at_five_minutes_and_says_after_what() {
             MISSING[2]
         )
     );
-    assert_eq!(host.sends().len(), host.count(Cmd::Check(2)));
-    let elapsed = host.since(Cmd::Check(2));
-    assert!(elapsed >= secs(300) && elapsed <= secs(320), "{elapsed:?}");
+    // The stand-in answers on the second poll, one second after each send. The last
+    // check starts at the real deadline, even though conformance can stop after five.
+    let checks = host.sends_of(Cmd::Check(2));
+    assert_eq!(host.sends().len(), checks.len());
+    assert!(checks.len() >= 5);
+    assert_eq!(crate::gpu::RECHECK_LIMIT, secs(300));
+    assert_eq!(checks.last().unwrap().at - checks[0].at, secs(300));
+    assert_eq!(host.since(Cmd::Check(2)), secs(301));
 }
 
 // ---- The ahead command (D244 B5; #0650) ---------------------------------------------------------

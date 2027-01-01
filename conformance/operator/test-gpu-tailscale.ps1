@@ -25,8 +25,8 @@
 # the files, since the check made them: the stand-ins' scenario, which holds their answers, and their records of each
 # standard input, which are judged call by call.
 #
-# The real clock runs. `curl-slow` takes a minute or more, and `viewer-broken` a little over 5 minutes, which is how long a
-# part of the GPU setup is tried again; -Case leaves either out.
+# The real clock runs. `curl-slow` takes a minute or more. With the AWS stand-in, a debug build can end `viewer-broken`
+# after five failed checks. A release build retries for the full five minutes, also checked on a fake clock in gpu_tests.rs.
 #
 # Not shown here: a lease state file that cannot be read when the step asks again, since a run that finds one fails at a
 # later step too, and the limits of 120 seconds, 15 minutes and 10 minutes, which are the crate tests'
@@ -420,7 +420,9 @@ function Test-TjViewerFails {
     Initialize-GsHome $h -State 'failed'
     Set-TjClient $h $s
     Set-GsScenario $h $s -Gpu $Gpu -More @{ tailscale = (Get-TjAnswers); secrets = $TsSecrets }
-    $r = Invoke-GsProvision $h $s -Timeout $Timeout
+    $extra = @{}
+    if ($Id -eq 'viewer-broken') { $extra.AGENTSPACE_VIEWER_TEST_FIVE = '1' }
+    $r = Invoke-GsProvision $h $s -Extra $extra -Timeout $Timeout
     $log = Get-GsLog $h
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
@@ -445,7 +447,7 @@ function Test-TjViewerFails {
 }
 Test-TjViewerFails -Id 'viewer-refused' -What 'a viewer''s check that AWS refuses after a join' -Tag '(plants ts14-viewer-not-again, ts15-viewer-only-warns, ts41-real-viewer-not-checked)' -SecrecyTag $all `
   -Gpu @{ 'viewer check' = @($works, @{ status = 'Failed'; details = 'AccessDenied'; out = '' }) } -Message '' -Sentence 'AWS refused a command that sets this host up.' -Checks 1 -Timeout 240
-Test-TjViewerFails -Id 'viewer-broken' -What 'a viewer that still does not work 5 minutes after a join' -Tag '(plants ts14-viewer-not-again, ts15-viewer-only-warns, ts41-real-viewer-not-checked)' -SecrecyTag $all `
+Test-TjViewerFails -Id 'viewer-broken' -What 'a viewer that still does not work after repeated checks following a join' -Tag '(plants ts14-viewer-not-again, ts15-viewer-only-warns, ts41-real-viewer-not-checked)' -SecrecyTag $all `
   -Gpu @{ 'viewer check' = @($works, $broken) } -Message "agentspace: The GPU setup of $hostId failed at its viewer: it still does not work after Tailscale was set up: $gsViewerDown" `
   -Sentence "This host's setup failed: gpu." -Checks 5 -Timeout 900
 
