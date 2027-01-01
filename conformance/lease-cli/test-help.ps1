@@ -35,6 +35,7 @@ try {
     'agentspace project'        = @('project')
     'agentspace project create' = @('project', 'create')
     'agentspace project limits' = @('project', 'limits')
+    'agentspace project disks'  = @('project', 'disks')
     'agentspace project show'   = @('project', 'show')
     'agentspace copy'           = @('copy')
     'agentspace copy make'      = @('copy', 'make')

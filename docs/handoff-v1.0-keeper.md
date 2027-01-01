@@ -62,7 +62,8 @@ of ItineraryWatch's measured turns. This file stands alone.
      - **With a line**, you MUST tell Terry the date once a day and ask for `aws login --remote`, whose link
        goes into a fresh Incognito window, with every other Incognito window closed first.
    - **Once a week, from v1.16-T02's install, a list to Terry of the disks on stopped hosts** (D217 K5): each one's project, name, GiB,
-     speed and how long it has stood. From v1.24 the list MUST include each project's copies too, even after the host is gone.
+     storage form, speed when a volume is there, and how long it has stood. The list MUST include
+     [disks put away and each project's copies](#once-a-week-the-disks-on-stopped-hosts), even copies of a host that is gone.
      Each is paid for until it is removed.
    - **An old sign-in cannot make a new host** (2026-12-25; #0540, #0541, #0542): on one about 28 hours old AWS refused a new host's stack and the
      `agentspace-requests` stack, though the session lasts 90 days. Until #0540 is installed, look at the sign-in's age first when a new
@@ -591,7 +592,15 @@ RFC 2119 keywords; the capitals are load-bearing. From v1.14 (D197 A1, A2;
 **Once a week the keeper MUST look whether Amazon has a Windows Server 2028 image** (D246 T4): one read in us-east-2, `aws ssm get-parameters-by-path --path /aws/service/ami-windows-latest --region us-east-2 --query "Parameters[].Name"`,
 for a name that begins `/aws/service/ami-windows-latest/Windows_Server-2028`. When there is one, it MUST tell the architect and Terry at once; when there is none, it says nothing.
 
-**From v1.16-T02's install, the keeper MUST send Terry a list, once a week, of every data disk on a host that is stopped** (D217 K5), since each is paid for until it is removed. For each disk: its project, its name, its GiB, its IOPS and MiB/s, and how long its host has been stopped. From v1.24 (D261 G9, #0733), the keeper MUST also run
+**From v1.16-T02's install, the keeper MUST send Terry a list, once a week, of every data disk on a host that is stopped** (D217 K5), since each is paid for until it is removed. From v1.25 the keeper MUST run
+`agentspace project show <project>` for each project and match disks to stopped hosts by host name and platform.
+The list MUST include the project, host, platform, disk name, GiB, how long the host has been stopped,
+`storage` and `ends_at`. A deadline is the current projection, and `stays` means the current hold leaves that disk.
+A disk marked `there` MUST include its volume's IOPS and MiB/s. A disk marked `kept` is put away as a
+snapshot. Its GiB describe the logical disk, and it has no volume speed. The keeper MUST count each disk
+once and MUST report unknown storage, deadlines, host states or unread inventories as unknown.
+
+From v1.24 (D261 G9, #0733), the keeper MUST also run
 `agentspace copy list --project <project>` for each project and include each copy's disk, host, region, GiB, age and whether it is complete,
 even when the source host is running or gone. A failed listing MUST be reported as unread. A week with no such disk or copy gets one line
 that says so. The keeper MUST NOT remove a disk or copy without Terry's typed word.

@@ -213,6 +213,7 @@ pub enum OutputKind {
     /// `project create`'s document, from v1.13 (D191 P1 to P7).
     ProjectCreate,
     ProjectLimits,
+    ProjectDisks,
     ProjectShow,
 
     CopyMake,
@@ -938,6 +939,7 @@ pub fn validate_output(kind: OutputKind, doc: &Value) -> bool {
         OutputKind::CopyDelete => "copy-delete.output",
         OutputKind::ProjectCreate => "project-create.output",
         OutputKind::ProjectLimits => "project-limits.output",
+        OutputKind::ProjectDisks => "project-disks.output",
         OutputKind::ProjectShow => "project-show.output",
     };
     schemas::validate(name, doc) == Some(true)

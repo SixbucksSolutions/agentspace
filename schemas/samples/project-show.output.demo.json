@@ -1,5 +1,6 @@
 {
   "project": "demo",
+  "end_with_lease": false,
   "limits": {
     "most_hosts": 8,
     "largest_size": "2xl",

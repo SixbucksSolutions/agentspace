@@ -5,10 +5,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use agentspace_driver_ec2::{SIZES, gpu_of_type, limits::data_disks, size_of_type};
+use agentspace_driver_ec2::{
+    SIZES, gpu_of_type,
+    limits::{Storage, disk_inventory},
+    size_of_type,
+};
 use agentspace_hosts::{Host, Hosts, ProjectLimits, lease_key, lease_on_host};
 use agentspace_operator_api::{Aws, AwsError, Call, Context, SIGN_IN_MESSAGE};
-use agentspace_state::{OutputKind, Record, format_time, is_live, lease_end, validate_output};
+use agentspace_state::{
+    DisplayEnd, OutputKind, Record, display_end, format_time, is_live, lease_end, validate_output,
+};
 use serde_json::{Value, json};
 
 use super::project_limits::{current, name, registry};
@@ -23,7 +29,7 @@ pub(super) fn show(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, Leas
     let paths = paths(world)?;
     let home = home_dir(&paths, SHOW)?;
     let hosts = registry(home, SHOW)?;
-    let limits = current(home, &project, SHOW, Some(&hosts))?;
+    let (limits, end_with_lease) = current(home, &project, SHOW, Some(&hosts))?;
     let leases = agentspace_state::read(state_dir(&paths, SHOW)?)
         .map_err(|_| failed(SHOW, "The lease records could not be read."))?;
     let ctx = Context {
@@ -49,7 +55,7 @@ pub(super) fn show(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, Leas
         aws: &aws,
         expired: AtomicBool::new(false),
     };
-    let doc = view.document(home, &limits, &inventory)?;
+    let doc = view.document(home, &limits, &inventory, end_with_lease)?;
     if inventory.expired.load(Ordering::Relaxed) {
         crate::run::warn(SIGN_IN_MESSAGE.to_owned());
     }
@@ -86,9 +92,10 @@ impl View<'_> {
         home: &Path,
         limits: &ProjectLimits,
         aws: &(dyn Aws + Sync),
+        end_with_lease: bool,
     ) -> Result<Value, LeaseError> {
         let (machines, disks, copies) = std::thread::scope(|scope| {
-            let disks = scope.spawn(|| data_disks(aws, self.hosts, self.project).ok());
+            let disks = scope.spawn(|| disk_inventory(aws, self.hosts, self.project).ok());
             let copies = scope.spawn(|| self.copies(home, aws));
             (
                 self.machines(aws),
@@ -151,20 +158,46 @@ impl View<'_> {
                 })
             })
             .collect();
-        let disk_gib = disks
-            .as_ref()
-            .and_then(|rows| rows.iter().try_fold(0u64, |sum, d| sum.checked_add(d.gib)));
+        let disk_gib = disks.as_ref().and_then(|rows| {
+            rows.iter()
+                .try_fold(0u64, |sum, (d, _)| sum.checked_add(d.gib))
+        });
         let disks = disks.map(|rows| {
             rows.into_iter()
-                .map(|d| {
+                .map(|(d, storage)| {
+                    let form = match storage {
+                        Storage::There { .. } => "there",
+                        Storage::Snapshot { complete: true, .. } => "kept",
+                        Storage::Snapshot { .. } => UNKNOWN,
+                    };
+                    let key = agentspace_hosts::HostKey::from_parts(
+                        self.project,
+                        &d.platform,
+                        Some(&d.host),
+                    );
+                    let ends_at = match display_end(self.leases, &key, self.now) {
+                        DisplayEnd::At { end, keep } if !keep.contains(&d.name) => match storage {
+                            // The engine leaves a volume made at or after the cutoff.
+                            Storage::There { created: Some(at) } if at >= end => "stays".to_owned(),
+                            Storage::There { created: None } => UNKNOWN.to_owned(),
+                            Storage::Snapshot { end: saved, .. } if saved >= end => {
+                                UNKNOWN.to_owned()
+                            }
+                            _ => format_time(end),
+                        },
+                        DisplayEnd::At { .. } | DisplayEnd::Stays => "stays".to_owned(),
+                        DisplayEnd::Unknown => UNKNOWN.to_owned(),
+                    };
                     json!({
-                        "host": d.host, "platform": d.platform, "name": d.name, "gib": d.gib
+                        "host": d.host, "platform": d.platform, "name": d.name, "gib": d.gib,
+                        "storage": form, "ends_at": ends_at
                     })
                 })
                 .collect::<Vec<_>>()
         });
         let doc = json!({
             "project": self.project,
+            "end_with_lease": end_with_lease,
             "limits": limits.json(),
             "used": {
                 "hosts": hosts.len(),
