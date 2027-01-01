@@ -1,9 +1,9 @@
 diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
 --- a/crates/agentspace-sync/src/lease_disks.rs
 +++ b/crates/agentspace-sync/src/lease_disks.rs
-@@ -213,5 +213,5 @@
-             sign: on.tools.sign,
-         };
+@@ -242,5 +242,5 @@
+         let warned = std::cell::Cell::new(self.warned);
+         let disks = on.host_disks(&alias, &warned);
 -        let needs_ebs = new.iter().any(|l| !l.disks.is_empty());
 +        let needs_ebs = new.iter().any(|l| !l.disks.is_empty() || l.scratch);
          let (mut granted, mut instance, there) =

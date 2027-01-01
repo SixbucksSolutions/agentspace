@@ -118,6 +118,7 @@ fn round_trip(second: bool) {
     let stack = key.stack_name();
     let alias = key.operator_alias();
     let disks = HostDisks {
+        after_end: None,
         aws: &runner,
         region,
         say: &Quiet,

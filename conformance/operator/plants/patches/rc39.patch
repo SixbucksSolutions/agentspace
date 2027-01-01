@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/run.rs
 --- a/crates/agentspace-guard/src/run.rs
 +++ b/crates/agentspace-guard/src/run.rs
-@@ -428,6 +428,7 @@ fn execute_with(
+@@ -448,6 +448,7 @@ fn execute_with(
      let (mut running, mut stopped, mut unexplained) = (0usize, 0usize, 0usize);
      // Each running host the run did not stop, for step 7: its registry index, ID, horizon.
      let mut sends: Vec<(usize, String, i64)> = Vec::new();
@@ -9,7 +9,7 @@ diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/ru
      // Why the leases could not be read again, once they could not: this run then stops no host at all.
      let mut unread_again: Option<String> = None;
      for (n, action) in actions.into_iter().enumerate() {
-@@ -546,27 +547,7 @@ fn execute_with(
+@@ -570,27 +571,7 @@ fn execute_with(
                  ..
              } => {
                  running += 1;
@@ -27,7 +27,7 @@ diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/ru
 -                            None,
 -                        );
 -                    }
--                    Err(f) if is_sign_in(&f) => return Err(run.sign_in("stop", f)),
+-                    Err(f) if is_sign_in(&f) => return Err(missed(&run, "stop", f)),
 -                    Err(f) => {
 -                        let message = format!("Could not stop {instance_id}: {}", bare(&f.message));
 -                        run.host_failed(index, host, "stop", &message);
@@ -38,8 +38,8 @@ diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/ru
              }
          }
      }
-@@ -643,6 +624,30 @@ fn execute_with(
-         }
+@@ -673,6 +654,30 @@ fn execute_with(
+         storage::check(input, &hosts, &leases, aws, &mut run)?;
      }
  
 +    for (index, instance_id, stop_at) in stops {
@@ -58,7 +58,7 @@ diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/ru
 +                    None,
 +                );
 +            }
-+            Err(f) if is_sign_in(&f) => return Err(run.sign_in("stop", f)),
++            Err(f) if is_sign_in(&f) => return Err(missed(&run, "stop", f)),
 +            Err(f) => {
 +                let message = format!("Could not stop {instance_id}: {}", bare(&f.message));
 +                run.host_failed(index, host, "stop", &message);

@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/disks_end/machine.rs b/crates/agentspace-sync/src/disks_end/machine.rs
+--- a/crates/agentspace-sync/src/disks_end/machine.rs
++++ b/crates/agentspace-sync/src/disks_end/machine.rs
+@@ -115,5 +115,5 @@
+     match instance["State"]["Name"].as_str() {
+         Some("terminated") => Ok((None, false)),
+-        Some("stopped") => Ok((Some(read_machine(instance, id).ok_or(INSTANCE)?), false)),
++        Some("stopped" | "running") if !for_run || instance["State"]["Name"] == "stopped" => Ok((Some(read_machine(instance, id).ok_or(INSTANCE)?), false)),
+         Some("running") if for_run => Ok((Some(read_machine(instance, id).ok_or(INSTANCE)?), true)),
+         Some("stopping" | "shutting-down") => {

@@ -562,6 +562,9 @@ fn device(host: &HostKey, name: &str, instance: &Instance) -> Result<String, Fai
 /// A host's disks and what they are reached through. **Whoever makes a change through it MUST hold the
 /// host's `provision.lock`.**
 pub struct HostDisks<'a> {
+    /// The end settled by this run. A retry can recognize the next hold's
+    /// volumes even when EC2 time is behind the lease clock (D266 P5).
+    pub after_end: Option<i64>,
     pub aws: &'a dyn Aws,
     /// The host's region.
     pub region: &'a str,
@@ -1219,11 +1222,20 @@ impl HostDisks<'_> {
             .record_host()
             .map(|name| format!("{{Key={HOST_TAG},Value={name}}},"))
             .unwrap_or_default();
+        let after_tag = self
+            .after_end
+            .map(|at| {
+                format!(
+                    ",{{Key=agentspace-made-after,Value={}}}",
+                    agentspace_state::format_time(at)
+                )
+            })
+            .unwrap_or_default();
         let restore_tag = restore
             .map(|r| format!(",{{Key={RESTORE_TAG},Value={}}}", r.token))
             .unwrap_or_default();
         let tags = format!(
-            "ResourceType=volume,Tags=[{{Key=Name,Value={host}-{name}}},{{Key={PROJECT_TAG},Value={}}},{{Key={PLATFORM_TAG},Value={}}},{host_tag}{{Key={its_tag},Value={name}}}{restore_tag}]",
+            "ResourceType=volume,Tags=[{{Key=Name,Value={host}-{name}}},{{Key={PROJECT_TAG},Value={}}},{{Key={PLATFORM_TAG},Value={}}},{host_tag}{{Key={its_tag},Value={name}}}{restore_tag}{after_tag}]",
             self.key.project, self.key.platform
         );
         let size = gib.to_string();

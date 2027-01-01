@@ -156,7 +156,7 @@ impl GuardLog {
 
 /// Opens the log for append sharing read, write and delete, creating it, and the folder before it,
 /// when missing, and writes `bytes` in one write.
-fn append(home: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn append(home: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut options = OpenOptions::new();
     let _ = options.append(true).create(true);
     #[cfg(windows)]

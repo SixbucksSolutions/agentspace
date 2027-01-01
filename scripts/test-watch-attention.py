@@ -97,6 +97,19 @@ class Watch(unittest.TestCase):
         self.stand_in()
         self.assertEqual(self.end(self.start(3)), [f"Still open: {other}", f"Still open: {UNREAD}"])
 
+    def test_disk_notice_tracks_the_host_and_deadline(self):
+        first = f"{STAMP} ending begun end={STAMP} project=demo host=demo reason=Source disk."
+        moved = first.replace(f"end={STAMP}", "end=2026-12-30T09:15:02Z")
+        blocked = first.replace("ending", "disks").replace("Source disk.", "The machine is running.")
+        self.write(first, moved, first.replace("begun", "over"), blocked)
+        self.stand_in()
+        watch = self.start(3)
+        self.assertEqual(self.line(watch), f"Still open: {moved}")
+        self.assertEqual(self.line(watch), f"Still open: {blocked}")
+        closed = [line.replace("begun", "over") for line in (moved, blocked)]
+        self.write(*closed)
+        self.assertEqual(self.end(watch), closed)
+
     def test_recent_limit_questions_repeat_at_start_and_new_ones_are_shown_once(self):
         now = datetime.now(UTC)
         question = "limit project=demo request=1 most_hosts asked=9 limit=8"

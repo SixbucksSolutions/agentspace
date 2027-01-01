@@ -26,12 +26,24 @@ pub fn bring_back(
     instance: &mut Instance,
     asked: &[Asked<'_>],
 ) -> Result<Vec<Disk>, Failure> {
+    bring_back_for_run(disks, instance, asked, &BTreeSet::new(), |_| {})
+}
+
+/// Report the volumes actually mounted, so a later lease in this run
+/// can grow one without ever asking for a fresh disk at the same name.
+pub(crate) fn bring_back_for_run(
+    disks: &HostDisks<'_>,
+    instance: &mut Instance,
+    asked: &[Asked<'_>],
+    keep: &BTreeSet<String>,
+    mut mounted: impl FnMut(&Disk),
+) -> Result<Vec<Disk>, Failure> {
     let mut by_name: BTreeMap<String, Vec<Snapshot>> = BTreeMap::new();
     for row in kept::read(disks.aws, disks.region, disks.key)? {
         by_name.entry(row.name.clone()).or_default().push(row);
     }
     let there = disks.read()?;
-    if by_name.is_empty() {
+    if by_name.is_empty() && keep.is_empty() {
         return Ok(there);
     }
     if instance.state != "running" {
@@ -57,6 +69,20 @@ pub fn bring_back(
     }
     let mut plan = Vec::new();
     let mut sources = BTreeSet::new();
+    // A lease can arrive before the first snapshot request. The
+    // verified source then has no snapshot tag to identify it. Bind
+    // the return to this volume before placing even a plain lease.
+    for name in keep.iter().filter(|name| !by_name.contains_key(*name)) {
+        let disk = there
+            .iter()
+            .find(|d| d.name == *name)
+            .ok_or_else(uncertain)?;
+        if !disk.verified_tags || disk.new_name.is_some() || !sources.insert(&disk.id) {
+            return Err(uncertain());
+        }
+        let gib = i32::try_from(disk.gib).map_err(|_| uncertain())?;
+        plan.push((Asked { name, gib }, None, Some(disk.id.as_str())));
+    }
     for (name, rows) in &by_name {
         names.insert(name);
         let last = latest(rows)?;
@@ -74,7 +100,12 @@ pub fn bring_back(
             }
             gib = i32::try_from(disk.gib).map_err(|_| uncertain())?;
         }
-        for request in asked.iter().filter(|a| a.name == name) {
+        // A request cannot grow an existing disk before this lease
+        // has a slot and every copy it asks for has been checked.
+        for request in asked
+            .iter()
+            .filter(|a| existing.is_none() && a.name == name)
+        {
             check_disk_gib(&disks.key.platform, request.gib).map_err(|_| uncertain())?;
             gib = gib.max(request.gib);
         }
@@ -99,10 +130,27 @@ pub fn bring_back(
         };
         plan.push((Asked { name, gib }, restore, original));
     }
-    for (request, restore, original) in plan {
+    for (request, restore, original) in &plan {
         disks
-            .make_disk(instance, &request, restore.as_ref(), original)
+            .make_disk(instance, request, restore.as_ref(), *original)
             .map_err(|e| e.failure)?;
     }
-    disks.read()
+    let after = disks.read()?;
+    for (request, restore, original) in plan {
+        let mut matches = after.iter().filter(|d| d.name == request.name);
+        let disk = matches.next().ok_or_else(uncertain)?;
+        if matches.next().is_some()
+            || !disk.verified_tags
+            || disk.gib < i64::from(request.gib)
+            || disk.place(&instance.id) != crate::disks::Place::AttachedHere
+            || original.is_some_and(|id| disk.id != id)
+        {
+            return Err(uncertain());
+        }
+        if let Some(copy) = restore {
+            copy.check(disk)?;
+        }
+        mounted(disk);
+    }
+    Ok(after)
 }

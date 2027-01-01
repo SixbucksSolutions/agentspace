@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/disks_end/plan.rs b/crates/agentspace-sync/src/disks_end/plan.rs
+--- a/crates/agentspace-sync/src/disks_end/plan.rs
++++ b/crates/agentspace-sync/src/disks_end/plan.rs
+@@ -186,5 +186,5 @@
+         report.push(disk.record(name)?);
+     }
+-    if !keep.iter().all(|name| disks.contains_key(name)) {
++    if disks.is_empty() && !keep.iter().all(|name| disks.contains_key(name)) {
+         return Err(Pause::Held(
+             "A name to keep has no disk or snapshot on this host.",

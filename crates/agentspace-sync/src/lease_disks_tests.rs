@@ -60,7 +60,9 @@ fn no_scratch() -> Result<(), Failure> {
 /// Tools for a run whose leases ask for no disk: whatever uses one of them fails its test.
 pub(crate) fn no_host_tools(platform: &str) -> Tools<'static> {
     Tools {
-        place: agentspace_driver_ec2::place_pending_with_disks_keyed,
+        end: None,
+        restore: None,
+        place: agentspace_driver_ec2::place_pending_after_end,
         remote: &NoHost,
         clock: &NoHost,
         seam: agentspace_platforms::for_platform(platform).unwrap(),
@@ -138,6 +140,9 @@ struct Case {
     ec2: Ec2,
     machine_type: &'static str,
     rest: FakeAws,
+    /// The previous hold seen at run start and the inventory of kept disks.
+    settled: Option<i64>,
+    kept: Option<Value>,
     /// Every AWS call, those that are not EC2's among them.
     operations: RefCell<Vec<String>>,
     ssh: RefCell<Vec<String>>,
@@ -261,6 +266,8 @@ impl Case {
             machine_type: instance_type,
             key,
             rest: FakeAws::default(),
+            settled: None,
+            kept: None,
             operations: RefCell::default(),
             ssh: RefCell::default(),
             signed: Cell::new(0),
@@ -342,7 +349,7 @@ impl Case {
     fn try_run(&self, run: Run) {
         self.run_using(
             run,
-            agentspace_driver_ec2::place_pending_with_disks_keyed,
+            agentspace_driver_ec2::place_pending_after_end,
             &no_scratch,
         );
     }
@@ -355,7 +362,10 @@ impl Case {
     ) {
         let platform = agentspace_platforms::for_platform(&self.key.platform).unwrap();
         let clock = Slept::default();
+        let keep = self.leases().into_iter().flat_map(|r| r.retain).collect();
         let tools = Tools {
+            end: self.settled,
+            restore: self.kept.is_some().then_some(&keep),
             place,
             remote: self,
             clock: &clock,
@@ -488,6 +498,14 @@ impl Aws for Case {
             call.operation,
             call.args.join(" ")
         );
+        if call.operation == "create-volume"
+            && let Some(due) = self.settled
+        {
+            assert!(line.contains(&format!(
+                "Key=agentspace-made-after,Value={}",
+                agentspace_state::format_time(due)
+            )));
+        }
         self.operations.borrow_mut().push(line);
         let answer = match call.operation {
             "describe-instances" => self.ec2.call(call).map(|mut answer| {
@@ -497,6 +515,18 @@ impl Aws for Case {
                 machine["LaunchTime"] = json!("2020-01-01T00:00:00+00:00");
                 answer
             }),
+            "describe-snapshots"
+                if self.kept.is_some()
+                    && call.args.contains(&"Name=tag-key,Values=agentspace-kept") =>
+            {
+                assert_eq!(call.region, REGION);
+                assert!(
+                    agentspace_hosts::try_run_lock_keyed(&self.home(), &self.key)
+                        .unwrap()
+                        .is_none()
+                );
+                Ok(self.kept.clone().unwrap())
+            }
             // The tags of a volume too, which a rename changes, and not the instance's.
             operation
                 if operation == "describe-snapshots"
@@ -588,6 +618,236 @@ fn restore_lease(n: u32, on: On1, gib: i32) -> Record {
     let mut record = lease(n, on, "pending", &[(on.2[1], gib)]);
     record.disks[0].from = Some(format!("snap-{}", "a".repeat(17)));
     record
+}
+
+fn after_a_hold(on: On1, asks: &[(&str, i32)]) -> Case {
+    let name = on.2[0];
+    let mut prior = lease(1, on, "released", &[(name, 64)]);
+    prior.disks_end = true;
+    prior.expires_at = Some("2026-12-27T12:00:00Z".into());
+    prior.retain = vec![name.to_owned()];
+    let mut next = lease(2, on, "pending", asks);
+    next.disks_end = true;
+    next.created_at = "2026-12-27T11:01:00Z".into();
+    let end = prior.released_at.clone().unwrap();
+    let mut case = Case::new(on, vec![], vec![prior, next]);
+    case.settled = agentspace_state::parse_time(&end);
+    case.kept = Some(json!({"Snapshots": [{
+        "SnapshotId": format!("snap-{}", "a".repeat(17)),
+        "VolumeId": SECOND, "VolumeSize": 64, "State": "completed",
+        "StartTime": "2026-12-27T11:00:10Z",
+        "Tags": [
+            {"Key":"agentspace-project", "Value":PROJECT},
+            {"Key":"agentspace-platform", "Value":on.0},
+            {"Key":"agentspace-kept", "Value":name},
+            {"Key":"agentspace-kept-volume", "Value":SECOND},
+            {"Key":"agentspace-kept-end", "Value":end}
+        ]
+    }]}));
+    case
+}
+
+#[test]
+fn even_a_plain_lease_waits_for_the_kept_disk_and_retries_the_same_volume() {
+    for on in EACH {
+        let name = on.2[0];
+        for run in [Run::Quick, FULL] {
+            let case = after_a_hold(on, &[]);
+            case.broken.borrow_mut().push((name, 9));
+            case.run(run);
+            assert!(!case.is_placed(2));
+            assert!(case.volumes().len() == 1 && case.volumes()[0].snapshot.is_some());
+            assert!(case.ssh.borrow().contains(&case.restore(VOLUME, name, 64)));
+
+            case.broken.borrow_mut().clear();
+            case.run(run);
+            assert!(case.is_placed(2));
+            assert!(case.changes().is_empty());
+            assert!(case.ssh.borrow().contains(&case.restore(VOLUME, name, 64)));
+        }
+    }
+}
+
+#[test]
+fn a_larger_request_sets_the_size_of_the_return_itself() {
+    for on in EACH {
+        let name = on.2[0];
+        let case = after_a_hold(on, &[(name, 128)]);
+        case.run(FULL);
+        assert!(case.is_placed(2));
+        let disks = case.volumes();
+        assert!(disks.len() == 1 && disks[0].snapshot.is_some());
+        assert_eq!(disks[0].figures.0, 128);
+        assert!(!case.changes().iter().any(|c| c.contains("modify-volume")));
+        assert!(case.ssh.borrow().contains(&case.restore(VOLUME, name, 128)));
+    }
+}
+
+#[test]
+fn only_the_leases_this_host_can_take_size_a_return() {
+    for on in EACH {
+        let name = on.2[0];
+        let case = after_a_hold(on, &[]);
+        let mut leases = case.leases();
+        let mut larger = lease(3, on, "pending", &[(name, 128)]);
+        larger.size = "4xl".into();
+        larger.created_at.clone_from(&leases[1].created_at);
+        larger.disks_end = true;
+        leases.push(larger);
+        case.write(leases);
+        case.run(FULL);
+        assert!(case.is_placed(2));
+        assert!(!case.is_placed(3));
+        assert_eq!(case.volumes()[0].figures.0, 64);
+    }
+}
+
+#[test]
+fn a_pending_save_uses_the_attached_source_at_once() {
+    for on in EACH {
+        let name = on.2[0];
+        let mut case = after_a_hold(on, &[(name, 64)]);
+        case.kept.as_mut().unwrap()["Snapshots"][0]["State"] = json!("pending");
+        case.ec2
+            .volumes
+            .borrow_mut()
+            .push(there(SECOND, name, 64).tagged("agentspace-platform", on.0));
+        case.run(Run::Quick);
+        assert!(case.is_placed(2));
+        assert!(case.changes().is_empty());
+        assert!(case.ssh.borrow().contains(&case.restore(SECOND, name, 64)));
+        assert!(!case.ssh.borrow().contains(&case.set_up(SECOND, name, 64)));
+    }
+}
+
+#[test]
+fn a_plain_lease_before_the_first_snapshot_mounts_the_original_without_formatting() {
+    for on in EACH {
+        let name = on.2[0];
+        let mut case = after_a_hold(on, &[]);
+        case.kept = Some(json!({"Snapshots":[]}));
+        case.ec2
+            .volumes
+            .borrow_mut()
+            .push(there(SECOND, name, 64).tagged("agentspace-platform", on.0));
+        case.run(Run::Quick);
+        assert!(case.is_placed(2));
+        assert!(case.changes().is_empty());
+        assert!(case.ssh.borrow().contains(&case.restore(SECOND, name, 64)));
+        assert!(!case.ssh.borrow().contains(&case.set_up(SECOND, name, 64)));
+    }
+}
+
+#[test]
+fn an_end_new_since_the_run_began_leaves_the_new_lease_for_the_next_run() {
+    for run in [Run::Quick, FULL] {
+        let mut case = after_a_hold(LINUX, &[]);
+        case.settled = None;
+        case.kept = None;
+        case.run(run);
+        assert!(!case.is_placed(2));
+        assert!(
+            case.lines()
+                .iter()
+                .any(|line| line.contains("A hold ended during setup"))
+        );
+    }
+}
+
+#[test]
+fn a_grow_limit_on_existing_disk_cannot_hold_plain_lease() {
+    let on = LINUX;
+    let name = on.2[0];
+    let mut case = after_a_hold(on, &[]);
+    case.kept.as_mut().unwrap()["Snapshots"][0]["State"] = json!("pending");
+    case.ec2
+        .volumes
+        .borrow_mut()
+        .push(there(SECOND, name, 64).tagged("agentspace-platform", on.0));
+    let mut rows = case.leases();
+    let mut larger = lease(3, on, "pending", &[(name, 128)]);
+    larger.disks_end = true;
+    larger.created_at.clone_from(&rows[1].created_at);
+    let failure = crate::disks::ec2_stand_in::refusal("VolumeModificationRateExceeded");
+    case.ec2.answers.borrow_mut().push((
+        "ec2 modify-volume".to_string(),
+        Err(AwsError::Failed(failure)),
+    ));
+    case.run(FULL);
+    assert!(case.is_placed(2), "Plain lease alone failed control");
+    rows.push(larger);
+    case.write(rows);
+    case.run(FULL);
+    assert!(
+        case.operations
+            .borrow()
+            .iter()
+            .any(|s| s.starts_with("ec2 modify-volume"))
+    );
+    assert!(!case.is_placed(3));
+    assert!(
+        case.is_placed(2),
+        "Failed grow on a pending save blocked a plain lease"
+    );
+}
+
+#[test]
+fn a_rejected_fifth_disk_does_not_grow_the_kept_disk() {
+    let on = LINUX;
+    let name = on.2[0];
+    let mut case = after_a_hold(on, &[(name, 128), ("extra-disk", 32)]);
+    case.kept.as_mut().unwrap()["Snapshots"][0]["State"] = json!("pending");
+    for (idx, n) in [name, "second-src", "third-src", "fourth-src"]
+        .iter()
+        .enumerate()
+    {
+        let v = if idx == 0 {
+            SECOND.to_owned()
+        } else {
+            format!("vol-{:017x}", 100 + idx)
+        };
+        let mut existing = there(&v, n, 64).tagged("agentspace-platform", on.0);
+        existing = existing.at(["/dev/sdf", "/dev/sdg", "/dev/sdh", "/dev/sdi"][idx]);
+        case.ec2.volumes.borrow_mut().push(existing);
+    }
+    case.run(FULL);
+    assert!(
+        case.lease(2).state == "unsatisfiable",
+        "Request for fifth disk was not refused"
+    );
+    assert!(
+        case.volumes()[0].figures.0 == 64,
+        "An unsatisfiable lease grew the kept disk"
+    );
+}
+
+#[test]
+fn a_pending_sibling_bridges_the_hold_even_if_its_setup_fails() {
+    let mut case = after_a_hold(LINUX, &[]);
+    case.settled = None;
+    case.kept = None;
+    let mut rows = case.leases();
+    rows[0].retain.clear();
+    let mut earlier = lease(3, LINUX, "pending", &[(LINUX.2[1], 32)]);
+    earlier.disks_end = true;
+    case.broken.borrow_mut().push((LINUX.2[1], 9));
+    earlier.created_at = "2026-12-27T10:59:00Z".to_string();
+    rows.insert(1, earlier);
+    case.write(rows);
+    case.ec2
+        .volumes
+        .borrow_mut()
+        .push(there(VOLUME, LINUX.2[0], 64).tagged("agentspace-platform", LINUX.0));
+    assert!(matches!(
+        agentspace_state::ends_before_run(&case.leases(), &case.key, agentspace_state::now()),
+        agentspace_state::Ends::Live
+    ));
+    case.run(FULL);
+    assert!(!case.is_placed(3));
+    // W15. The pending sibling protected the hold at its end. Its
+    // disk failure does not keep a plain lease from taking it over.
+    assert!(case.is_placed(2));
+    assert!(case.volumes().iter().any(|d| d.id == VOLUME));
 }
 
 fn offer_copy(case: &Case, source: &str, project: &str, state: &str) {
@@ -1283,7 +1543,9 @@ fn make_waiting(
 ) {
     let (clock, say) = (Slept::default(), FakeSay::default());
     let tools = Tools {
-        place: agentspace_driver_ec2::place_pending_with_disks_keyed,
+        end: None,
+        restore: None,
+        place: agentspace_driver_ec2::place_pending_after_end,
         remote: case,
         clock: &clock,
         seam: agentspace_platforms::for_platform(&case.key.platform).unwrap(),
@@ -1360,8 +1622,9 @@ fn waiting_for_scratch(
     ctx: &agentspace_driver_api::Context,
     key: &HostKey,
     ready: &HashSet<String>,
+    end: Option<i64>,
 ) -> Result<agentspace_driver_ec2::PendingPlaced, agentspace_driver_api::Failure> {
-    let mut result = agentspace_driver_ec2::place_pending_with_disks_keyed(ctx, key, ready)?;
+    let mut result = agentspace_driver_ec2::place_pending_after_end(ctx, key, ready, end)?;
     for lease in &mut result.waiting {
         if lease.lease_id == id(1) {
             lease.disks = requested_disks(&[(SCRATCH, 0)]);
@@ -2182,7 +2445,9 @@ fn a_plain_lease_on_a_held_host_whose_gpu_failed_gets_its_disk() {
     );
     let clock = Slept::default();
     let tools = Tools {
-        place: agentspace_driver_ec2::place_pending_with_disks_keyed,
+        end: None,
+        restore: None,
+        place: agentspace_driver_ec2::place_pending_after_end,
         remote: &case,
         clock: &clock,
         seam: agentspace_platforms::for_platform(on.0).unwrap(),

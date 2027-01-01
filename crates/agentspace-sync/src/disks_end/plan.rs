@@ -33,7 +33,9 @@ pub(super) struct Disk {
 
 impl Disk {
     pub fn before(&self, due: i64) -> bool {
-        self.volume.as_ref().is_none_or(|v| v.created < due)
+        self.volume
+            .as_ref()
+            .is_none_or(|v| v.created < due && v.after_end.is_none_or(|at| at < due))
     }
 
     fn record(&self, name: &str) -> Check<Value> {

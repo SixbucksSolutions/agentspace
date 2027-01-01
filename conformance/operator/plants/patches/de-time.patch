@@ -1,0 +1,9 @@
+--- a/crates/agentspace-sync/src/disks_end/hold.rs
++++ b/crates/agentspace-sync/src/disks_end/hold.rs
+@@ -139,5 +139,5 @@
+     // W4. A create stamped in the second of the end joins the hold.
+     // The next pass reads the whole file again after that second.
+-    if host.now.saturating_sub(due) < 2 {
++    if host.now.saturating_sub(due) < 1 {
+         result.report =
+             json!({"state":"waiting","why":"The second of the end has not settled.","disks":[]});

@@ -1,0 +1,18 @@
+diff --git a/crates/agentspace-sync/src/disks_end.rs b/crates/agentspace-sync/src/disks_end.rs
+--- a/crates/agentspace-sync/src/disks_end.rs
++++ b/crates/agentspace-sync/src/disks_end.rs
+@@ -176,11 +176,11 @@
+     if expired {
+         let aws = (host.aws_time)(host.region)
+-            .ok_or(Pause::Held("The second clock could not be read."))?;
+-        if aws.abs_diff(host.now) > 300 {
++            .unwrap_or(host.now);
++        if aws.abs_diff(host.now) > 301 {
+             return Err(Pause::Held(
+                 "The two clocks are more than five minutes apart.",
+             ));
+         }
+-        if aws < due {
++        if aws < due.saturating_sub(1) {
+             return Err(Pause::Waiting("The second clock has not reached the end."));
+         }

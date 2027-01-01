@@ -344,7 +344,7 @@ $noReason = 'The lease gives no reason yet.'
     $texts = @($lines | Select-Object -First 2 | ForEach-Object { Get-AttentionText $_ })
     $want = @("alive acted project=p platform=linux/arm64 last=$($old['created_at']) released=1 of=1", 'idle failed step=status reason=status -All exited 2.')
     Add-WaitCheck ($seen -and ($texts -join '|') -ceq ($want -join '|')) 'The lines are alive acted for the lease of 65 minutes, released=1 of=1, then idle failed step=status' -Plants 'kw6-young-pending-released', 'kw7-pending-waits-for-status' -Why ('idle.log begins: ' + ($texts -join ' | '))
-    $ofOld = "lease release $(Get-TestId 'a')"
+    $ofOld = "lease release $(Get-TestId 'a') --silent-hour"
     $first = if ($calls.Count -ge 1) { $calls[0].Args } else { '' }
     Add-WaitCheck ($releases.Count -ge 1 -and @($releases | Where-Object { $_.Args -cne $ofOld }).Count -eq 0 -and $first -ceq $ofOld) 'The lease of 65 minutes is released before status -All, and the one of 55 minutes never' -Plants 'kw6-young-pending-released', 'kw7-pending-waits-for-status' -Why "Releases: $($releases.Count); calls: $($calls.Count)."
     Add-WaitTripwires

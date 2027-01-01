@@ -10,6 +10,9 @@ use super::*;
 use crate::disks::{Asked, HostDisks};
 use crate::disks_end::bring_back;
 
+#[path = "arrivals.rs"]
+mod arrivals;
+
 #[derive(Default)]
 struct Local {
     elapsed: Cell<Duration>,
@@ -90,6 +93,7 @@ impl World {
     fn new_lease(&self, gib: Option<i32>) {
         let local = Local::default();
         let disks = HostDisks {
+            after_end: None,
             aws: self,
             region: REGION,
             say: &local,

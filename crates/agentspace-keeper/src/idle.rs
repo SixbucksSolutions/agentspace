@@ -47,7 +47,7 @@
 //!    review). Its recorded proof now fresh, or no live lease left: the host is kept, with no line.
 //!    Not readable or not valid: one `step=leases` line, and nothing more is released in the check.
 //!    Otherwise every lease still live is released, in the file's order, through
-//!    `lease release <id>`, then one `alive acted` line, `of=` counting them. A failed release:
+//!    `lease release <id> --silent-hour`, then one `alive acted` line, `of=` counting them. A failed release:
 //!    one `step=release` line, and that host's later leases are not tried.
 //!
 //! **The keeper only releases.** The last release stops the host by D153 F3 once E1.05-T02-S01
@@ -1281,10 +1281,11 @@ impl Check<'_> {
             .map_err(|e| no_answer("lease get", GET_BOUND, &e))
     }
 
-    /// One `lease release <id>`, which a keeper's end never cuts short (D172 K8).
+    /// One `lease release <id> --silent-hour`, which a keeper's end never cuts short (D172 K8).
     fn release_lease(&self, id: &str) -> Result<(), NoAnswer> {
         let cli = self.setup.program(&self.setup.lease)?;
-        match self.run(&cli, &["lease", "release", id], &[], RELEASE_BOUND, None) {
+        let args = ["lease", "release", id, "--silent-hour"];
+        match self.run(&cli, &args, &[], RELEASE_BOUND, None) {
             // 3 is `not_found`: nothing left to release (lease-api.md, release).
             Ok(r) if r.exit == 0 || r.exit == 3 => Ok(()),
             Ok(r) => Err(format!("lease release exited {}.", r.exit).into()),

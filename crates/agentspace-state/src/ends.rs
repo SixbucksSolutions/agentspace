@@ -113,6 +113,7 @@ struct Span<'a> {
     end: i64,
     open: bool,
     old: bool,
+    by_clock: bool,
     retain: &'a [String],
 }
 
@@ -213,6 +214,7 @@ fn history<'a>(
             end,
             open,
             old,
+            by_clock: !explicit && expiry.is_some(),
             retain: if explicit { &r.retain } else { &[] },
         });
     }
@@ -232,6 +234,7 @@ struct Hold {
     end: Option<i64>,
     open: bool,
     old: bool,
+    by_clock: bool,
     keep: BTreeSet<String>,
 }
 
@@ -240,11 +243,13 @@ fn latest(mut spans: Vec<Span<'_>>) -> Hold {
     let mut end = None;
     let mut open_since = None;
     let mut old = false;
+    let mut by_clock = false;
     let mut keep = BTreeSet::new();
     for span in spans {
         // At a tie the file cannot show a gap. Keep the union.
         if open_since.is_none() && end.is_some_and(|at| span.start > at) {
             keep.clear();
+            by_clock = false;
             old = false;
         }
         // A sibling created and released in that second could have
@@ -257,14 +262,23 @@ fn latest(mut spans: Vec<Span<'_>>) -> Hold {
         }
         end = Some(end.map_or(span.end, |at| span.end.max(at)));
         old |= span.old;
+        by_clock |= span.by_clock;
         keep.extend(span.retain.iter().cloned());
     }
     Hold {
         end,
         open: open_since.is_some(),
+        by_clock,
         old,
         keep,
     }
+}
+
+/// W13. After a due decision on these same rows, require EC2 time if
+/// any part of that hold ran to expiry. A later release cannot make a
+/// sibling's clock trustworthy. This query alone never permits a change.
+pub fn end_needs_clock(leases: &[Record], host: &HostKey, now: i64) -> bool {
+    history(leases, host, now, true).is_none_or(|history| latest(history.spans).by_clock)
 }
 
 fn decision(leases: &[Record], host: &HostKey, now: i64, before_run: bool) -> Ends {

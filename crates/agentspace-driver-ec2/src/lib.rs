@@ -481,3 +481,24 @@ pub fn place_plain_keyed(
 ) -> Result<PendingPlaced, Failure> {
     pending::place_plain(ctx, key, ready)
 }
+
+/// As [`place_pending_with_disks_keyed`], with the end the run already
+/// settled. A later end leaves the new requests for their own run.
+pub fn place_pending_after_end(
+    ctx: &Context,
+    key: &HostKey,
+    ready: &HashSet<String>,
+    end: Option<i64>,
+) -> Result<PendingPlaced, Failure> {
+    pending::place_those(ctx, key, ready, end, &|_| true)
+}
+
+/// As [`place_plain_keyed`], with the same hold check as [`place_pending_after_end`].
+pub fn place_plain_after_end(
+    ctx: &Context,
+    key: &HostKey,
+    ready: &HashSet<String>,
+    end: Option<i64>,
+) -> Result<PendingPlaced, Failure> {
+    pending::place_plain_after_end(ctx, key, ready, end)
+}

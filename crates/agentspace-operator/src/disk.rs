@@ -35,7 +35,7 @@ use agentspace_sync::disk_gate::may_change_disks;
 use agentspace_sync::disks::{
     AGAIN, Asked, Disk, HostDisks, Instance, PAUSE, Place, command_line, label, read, remove_line,
 };
-use agentspace_sync::disks_end::{self, End, Mode};
+use agentspace_sync::disks_end::{self, Caller};
 use agentspace_values::{disk_letter, disk_max_gib};
 
 use crate::cli::{DiskAction, WINDOWS_AMD64};
@@ -81,6 +81,7 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
         return end(parts, host, dry_run);
     }
     let disks = HostDisks {
+        after_end: None,
         aws: parts.aws,
         region: &host.region,
         say: parts.say,
@@ -145,7 +146,7 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
     }
 }
 
-fn end_target<'a>(
+pub(crate) fn end_target<'a>(
     parts: &'a Parts,
     host: &'a HostRef,
     state_dir: &'a std::path::Path,
@@ -163,33 +164,50 @@ fn end_target<'a>(
     }
 }
 
-/// D266 P1. Until the lease reader is wired in, no hold can authorize a deletion.
+/// D265 H13. The lease check and the entire end share this run lock.
 /// An absent lock is harmless for a dry run with no hold. It MUST NOT create one.
 fn end(parts: &Parts, host: &HostRef, dry_run: bool) -> Result<(), Failure> {
     let home = &parts.ctx.home;
     let key = &host.key;
-    let _lock = if dry_run {
-        agentspace_hosts::existing_run_lock_keyed(home, key).map_err(|_| {
-            fail(format!(
-                "agentspace: Cannot check the disks of '{}'. Its provisioning lock is busy or unreadable.",
-                key.host_name()
-            ))
-        })?
+    let busy =
+        || fail("Nothing was ended: the host's provisioning lock is busy or unreadable.".into());
+    let provision = if dry_run {
+        agentspace_hosts::existing_run_lock_keyed(home, key).map_err(|_| busy())?
     } else {
-        Some(take_run_lock(home, key, "no disk was changed")?)
+        Some(
+            agentspace_hosts::try_run_lock_keyed(home, key)
+                .map_err(|_| busy())?
+                .ok_or_else(busy)?,
+        )
     };
+    let current =
+        crate::cache::read_registry(home).and_then(|hosts| crate::commands::resolve(&hosts, key));
+    if current.as_ref().ok() != Some(host) {
+        return Err(fail(
+            "Nothing was ended: the host record changed or could not be read.".into(),
+        ));
+    }
     let state_dir = parts.reach.lease_state_dir(parts.ctx);
     let clock = |region: &str| disks_end::ec2_time(region, &parts.ctx.system_root);
     let target = end_target(parts, host, &state_dir, &clock);
-    let keep = Default::default();
-    let mode = if dry_run { Mode::DryRun } else { Mode::Real };
-    let report = disks_end::end(&target, End::Never, &keep, mode)?;
+    let caller = if provision.is_none() {
+        Caller::DryRunWithoutLock
+    } else if dry_run {
+        Caller::DryRun
+    } else {
+        Caller::Command
+    };
+    let outcome = disks_end::apply_hold(&target, caller)?;
     if dry_run {
-        for line in disks_end::dry_lines(&target, &report, &keep) {
+        for line in disks_end::dry_lines(&target, &outcome.report, &outcome.keep) {
             parts.report.report(&line);
         }
-    } else {
+    } else if outcome.end.is_none() {
         parts.say.progress("No disk is due to end.", None);
+    } else if let Some(reason) = outcome.report["why"].as_str() {
+        parts.say.progress(reason, None);
+    } else {
+        parts.say.progress("The disk end is complete.", None);
     }
     Ok(())
 }

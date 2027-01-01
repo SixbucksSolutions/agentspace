@@ -1,0 +1,7 @@
+--- a/crates/agentspace-sync/src/disks_end/plan.rs
++++ b/crates/agentspace-sync/src/disks_end/plan.rs
+@@ -37,3 +37,3 @@
+             .as_ref()
+-            .is_none_or(|v| v.created < due && v.after_end.is_none_or(|at| at < due))
++            .is_none_or(|v| v.created < due && v.after_end.is_none_or(|at| at <= due))
+     }

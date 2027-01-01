@@ -196,7 +196,7 @@ pub fn place_pending(
     key: &HostKey,
     ready: &HashSet<String>,
 ) -> Result<PendingPlaced, Failure> {
-    place_those(ctx, key, ready, &|_| true)
+    place_those(ctx, key, ready, None, &|_| true)
 }
 
 /// D206 N3 in a provisioning run (v1.15; driver.md, place_pending): [`place_pending`] for the leases
@@ -211,15 +211,25 @@ pub fn place_plain(
     key: &HostKey,
     ready: &HashSet<String>,
 ) -> Result<PendingPlaced, Failure> {
-    place_those(ctx, key, ready, &|r| r.gpu.is_none())
+    place_plain_after_end(ctx, key, ready, None)
+}
+
+pub(super) fn place_plain_after_end(
+    ctx: &Context,
+    key: &HostKey,
+    ready: &HashSet<String>,
+    end: Option<i64>,
+) -> Result<PendingPlaced, Failure> {
+    place_those(ctx, key, ready, end, &|r| r.gpu.is_none())
 }
 
 /// [`place_pending`]'s steps 1 to 3, for the `pending` leases of the host `key` that `takes` takes.
 /// Any other lease is passed over at both steps.
-fn place_those(
+pub(super) fn place_those(
     ctx: &Context,
     key: &HostKey,
     ready: &HashSet<String>,
+    settled: Option<i64>,
     takes: &dyn Fn(&Record) -> bool,
 ) -> Result<PendingPlaced, Failure> {
     if !hosts::is_normalized_project(&key.project) {
@@ -268,6 +278,16 @@ fn place_those(
     loop {
         let guard = agentspace_state::lock(&ctx.state_dir).map_err(store_failure)?;
         let mut file = agentspace_state::read(&ctx.state_dir).map_err(store_failure)?;
+        // D265 H13. A release and a new request can both arrive during
+        // setup. Test in the same hold that writes ready, before even
+        // handing a disk request to the run. A later run settles the gap.
+        if let agentspace_state::Ends::Due { end, .. } =
+            agentspace_state::ends_before_run(&file.leases, key, now())
+            && Some(end) != settled
+            && file.leases.iter().any(|r| is_runs(r, key))
+        {
+            return Err(whole(format!("A hold ended during setup. {REST_STAY}")));
+        }
         let Some(index) = file.leases.iter().position(|r| {
             is_runs(r, key) && takes(r) && met(r) && !waits(r) && !tried.contains(&r.id)
         }) else {

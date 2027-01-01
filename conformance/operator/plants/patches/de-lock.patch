@@ -1,0 +1,18 @@
+--- a/crates/agentspace-sync/src/disks_end/hold.rs
++++ b/crates/agentspace-sync/src/disks_end/hold.rs
+@@ -98,5 +98,5 @@
+         });
+     }
+-    let lock = agentspace_state::lock(state).map_err(|_| unreadable())?;
++    let lock = agentspace_state::lock(state).ok();
+     let bytes =
+         agentspace_state::read_state(&state.join("leases.json")).map_err(|_| unreadable())?;
+--- a/crates/agentspace-sync/src/disks_end/hold.rs
++++ b/crates/agentspace-sync/src/disks_end/hold.rs
+@@ -104,5 +104,5 @@
+         .map(|f| LockedRows {
+             rows: f.leases,
+-            _lock: Some(lock),
++            _lock: lock,
+         })
+         .map_err(|_| unreadable())

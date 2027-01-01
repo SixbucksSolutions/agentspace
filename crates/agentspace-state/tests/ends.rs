@@ -180,6 +180,27 @@ fn a_silent_lease_can_have_the_latest_end_despite_the_earliest_release() {
 }
 
 #[test]
+fn every_expiry_in_the_last_hold_requires_a_second_clock() {
+    let needs = |rows: &[Record]| agentspace_state::end_needs_clock(rows, &host(), hour(9));
+    let release_at_eight = release(ready(1, 4, 12), 8, &[]);
+    let earliest = ready(2, 2, 6);
+    for other in [
+        earliest.clone(),
+        silent(earliest.clone(), 3),
+        release(earliest.clone(), 6, &[]),
+    ] {
+        let rows = [other, release_at_eight.clone()];
+        both(&rows, hour(9), due(8, &[]));
+        assert!(needs(&rows));
+    }
+    assert!(!needs(&[
+        release(earliest, 5, &[]),
+        release_at_eight.clone()
+    ]));
+    assert!(!needs(&[ready(2, 1, 3), release_at_eight]));
+}
+
+#[test]
 fn a_tie_joins_but_one_seconds_gap_starts_a_fresh_hold() {
     let first = release(ready(1, 0, 8), 2, &[SOURCE]);
     let bridge = ready(2, 2, 4);

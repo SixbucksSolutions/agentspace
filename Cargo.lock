@@ -187,6 +187,8 @@ dependencies = [
  "agentspace-operator-api",
  "agentspace-platforms",
  "agentspace-state",
+ "agentspace-sync",
+ "agentspace-values",
  "agentspace-zone",
  "serde_json",
  "tempfile",

@@ -4953,8 +4953,8 @@ And crates/agentspace-keeper/src/watch.rs: idle_due_at: a check under way leaves
 `ka23-end-cuts-a-release`, crates/agentspace-keeper/src/idle.rs: release: the keeper's end cuts a release short. Results: A17d, A17e.
 
 ```
--        match self.run(&cli, &["lease", "release", id], &[], RELEASE_BOUND, None) {
-+        match self.run(&cli, &["lease", "release", id], &[], RELEASE_BOUND, Some(self.ending)) {
+-        match self.run(&cli, &args, &[], RELEASE_BOUND, None) {
++        match self.run(&cli, &args, &[], RELEASE_BOUND, Some(self.ending)) {
 ```
 
 `ka24-end-starts-more`, crates/agentspace-keeper/src/idle.rs: run: a program is started though the keeper is ending. Results: A17d.

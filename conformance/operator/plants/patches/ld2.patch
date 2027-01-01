@@ -3,8 +3,8 @@ index da56987..1b2484d 100644
 --- a/crates/agentspace-driver-ec2/src/pending.rs
 +++ b/crates/agentspace-driver-ec2/src/pending.rs
 @@ -263,7 +263,12 @@ fn place_those(
-         let guard = agentspace_state::lock(&ctx.state_dir).map_err(store_failure)?;
-         let mut file = agentspace_state::read(&ctx.state_dir).map_err(store_failure)?;
+             return Err(whole(format!("A hold ended during setup. {REST_STAY}")));
+         }
          let Some(index) = file.leases.iter().position(|r| {
 -            is_runs(r, key) && takes(r) && met(r) && !waits(r) && !tried.contains(&r.id)
 +            is_runs(r, key)

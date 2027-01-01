@@ -247,7 +247,7 @@ impl Script {
     fn released(&self) -> Vec<String> {
         self.of("release")
             .iter()
-            .map(|c| c.own().last().cloned().unwrap_or_default())
+            .map(|c| c.own().get(2).cloned().unwrap_or_default())
             .collect()
     }
 }
@@ -697,9 +697,9 @@ fn t1_with_no_host_proof_last_is_the_records() {
     );
 }
 
-/// A release is the lease CLI beside the keeper, `lease release <id>`, exactly.
+/// A release is the lease CLI beside the keeper, `lease release <id> --silent-hour`, exactly.
 #[test]
-fn a_release_is_the_lease_cli_with_its_three_arguments() {
+fn a_release_is_the_lease_cli_with_its_silent_hour_argument() {
     let p = stale_place();
     let w = demo_running();
     check(&p, &w);
@@ -708,7 +708,12 @@ fn a_release_is_the_lease_cli_with_its_three_arguments() {
         (call.program.clone(), call.args.clone()),
         (
             p.root.join("bin").join("agentspace.exe"),
-            vec!["lease".to_string(), "release".to_string(), id(1)]
+            vec![
+                "lease".to_string(),
+                "release".to_string(),
+                id(1),
+                "--silent-hour".to_string()
+            ]
         )
     );
 }

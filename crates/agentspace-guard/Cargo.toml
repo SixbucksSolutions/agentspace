@@ -16,6 +16,11 @@ path = "src/lib.rs"
 # behind this API, and adds the crates it needs (agentspace-state, agentspace-hosts and
 # agentspace-box among them). E0.08-T03-S02 (#0178) calls it from the operator.
 [dependencies]
+# A single engine for all four callers that can end a hold (D265 H13).
+agentspace-sync = { path = "../agentspace-sync" }
+# The regional inventory for the two-hour warning.
+agentspace-values = { path = "../agentspace-values" }
+serde_json = { version = "=1.0.157" }
 agentspace-operator-api = { path = "../agentspace-operator-api" }
 agentspace-box = { path = "../agentspace-box" }
 agentspace-state = { path = "../agentspace-state" }
@@ -29,5 +34,3 @@ agentspace-zone = { path = "../agentspace-zone" }
 [dev-dependencies]
 # Throwaway folders for the log's tests; the version agentspace-hosts's tests use.
 tempfile = { version = "=3.27.0", default-features = false }
-# The scripted AWS answers of src/run.rs's tests; the version agentspace-box uses.
-serde_json = { version = "=1.0.157" }
