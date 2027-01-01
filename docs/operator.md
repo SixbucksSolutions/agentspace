@@ -8512,7 +8512,8 @@ detach completes. Retrying reads AWS again, including after an interrupted call.
 Each real pass with an end appends a line to `release.log` and atomically writes
 `disks-end.json` beside `provision.json`. It records the end, observation time, state
 (`ahead`, `waiting`, `held` or `done`), reason and each observed disk's name, GiB and
-outcome. The file MUST NOT authorize a deletion. A dry run writes no file and changes
+outcome. Later passes carry deleted entries forward for that same end only, after all
+decisions. A fresh observation at that name takes precedence. The file MUST NOT authorize a deletion. A dry run writes no file and changes
 nothing in AWS. It prints the host, platform, disk and GiB with `stays`, `would be kept`
 or `would be deleted`, then a count or `Nothing would be deleted.`
 

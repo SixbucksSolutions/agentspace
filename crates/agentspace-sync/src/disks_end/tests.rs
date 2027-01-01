@@ -450,3 +450,24 @@ fn duplicates_and_a_cut_off_rename_are_not_unambiguous_data_disks() {
     w.volumes.get_mut()[1]["Tags"][3]["Value"] = json!(SOURCE);
     w.unchanged(End::Released(END), &[]);
 }
+
+#[test]
+fn a_deleted_disk_stays_in_the_report_for_that_end_alone_and_grants_no_authority() {
+    let mut w = World::linux();
+    let first = w.run(End::Released(END), &[]);
+    assert_eq!(first["disks"].as_array().unwrap().len(), 2);
+    w.volumes.get_mut().clear();
+    let again = w.run(End::Released(END), &[]);
+    assert!(again["disks"] == first["disks"]);
+    let mut fresh = volume(LINUX_ARM64, &format!("vol-{:017x}", 73), CACHE);
+    fresh["CreateTime"] = json!(END_TEXT);
+    w.volumes.get_mut().push(fresh);
+    w.changes.set(0);
+    let report = w.run(End::Released(END), &[]);
+    assert!(report["disks"][0]["name"] == CACHE && report["disks"][0]["became"] == "there");
+    assert_eq!(w.changes.get(), 0);
+    w.unchanged(End::Released(END), &[SOURCE]);
+    w.volumes.get_mut().clear();
+    let next = w.run(End::Released(END + 1), &[]);
+    assert!(next["disks"] == json!([]));
+}

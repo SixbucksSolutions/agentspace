@@ -95,6 +95,10 @@ pub fn end(
             Err(Pause::Held(reason)) => ("held", Some(reason)),
         }
     };
+    let path = host_dir_keyed(host.home, host.key).join("disks-end.json");
+    if mode == Mode::Real {
+        remember_deletions(&path, &host.key.platform, &when, &mut disks);
+    }
     let report = json!({"end":when,"state":state,"why":why,"disks":disks,"at":at});
     if mode == Mode::Real {
         let note = why
@@ -105,7 +109,6 @@ pub fn end(
             host.key,
             &format!("disks {state} end={when} disks={}{note}", report["disks"]),
         );
-        let path = host_dir_keyed(host.home, host.key).join("disks-end.json");
         write_atomically_within(&path, report.to_string().as_bytes(), Duration::from_secs(5))
             .map_err(|err| {
                 crate::step_failed(&format!(
@@ -114,6 +117,44 @@ pub fn end(
             })?;
     }
     Ok(report)
+}
+
+/// A later pass no longer sees a volume AWS deleted. Carry the outcome
+/// forward only for this exact end and only after all decisions are made.
+/// A live observation at the same name always wins.
+fn remember_deletions(path: &Path, platform: &str, when: &str, disks: &mut Vec<Value>) {
+    use agentspace_values::{FAST_SCRATCH, check_disk_gib, disk_letter, is_disk_name_form};
+    use std::fs;
+
+    if !fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() <= 16_384) {
+        return;
+    }
+    let Some(previous) = fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+    else {
+        return;
+    };
+    if previous["end"] != when {
+        return;
+    }
+    for row in previous["disks"].as_array().into_iter().flatten() {
+        let (Some(name), Some(gib)) = (row["name"].as_str(), row["gib"].as_i64()) else {
+            continue;
+        };
+        let valid = if platform == "windows/amd64" {
+            disk_letter(name).is_some() && name.bytes().all(|b| b.is_ascii_uppercase())
+        } else {
+            is_disk_name_form(name) && name != FAST_SCRATCH
+        };
+        if valid
+            && row["became"] == "deleted"
+            && i32::try_from(gib).is_ok_and(|n| check_disk_gib(platform, n).is_ok())
+            && !disks.iter().any(|d| d["name"] == name)
+        {
+            disks.push(json!({"name":name,"gib":gib,"became":"deleted"}));
+        }
+    }
 }
 
 fn advance(
