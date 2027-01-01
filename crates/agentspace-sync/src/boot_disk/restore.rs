@@ -39,7 +39,10 @@ fn wait<T>(
 pub(super) fn back(host: &Host<'_>) -> Result<Back, Failure> {
     let machine = inspect(host)?;
     if let Some(root) = &machine.root {
-        if root.status == "attached" && root.delete_on_termination {
+        if root.status == "attached"
+            && (root.delete_on_termination
+                || volume(host, &root.id)?.is_some_and(|disk| disk.machine.is_none()))
+        {
             return Ok(Back::WasThere);
         }
         // A cut between attachment and the attribute change leaves a root
@@ -125,7 +128,7 @@ fn candidate(
 /// A transport error is no evidence that AWS refused the first request.
 fn create(host: &Host<'_>, machine: &Machine, saved: &Snapshot) -> Result<String, Failure> {
     let size = saved.size.to_string();
-    let spec = json!([{"ResourceType":"volume","Tags":tags(host, &machine.id)}]).to_string();
+    let spec = json!([{"ResourceType":"volume","Tags":tags(host, &machine.id, None)}]).to_string();
     for rate in ["300", "default"] {
         if rate == "default"
             && (current(host, machine)? != *saved || candidate(host, machine, saved)?.is_some())
@@ -180,15 +183,27 @@ fn create(host: &Host<'_>, machine: &Machine, saved: &Snapshot) -> Result<String
     Err(fail("The boot volume could not be made from its snapshot."))
 }
 
-fn rate_refused(text: &str) -> bool {
-    let Some((code, reason)) = text.split_once(") when calling the CreateVolume operation") else {
+// A service rejection can be specific to the requested rate without
+// naming it. An outage, throttling or a lost reply may hide a creation.
+pub(super) fn rate_refused(text: &str) -> bool {
+    let Some((before, _)) = text.split_once(") when calling the CreateVolume operation") else {
         return false;
     };
-    let reason = reason.to_ascii_lowercase();
-    code.contains("VolumeInitializationRate")
-        || reason.contains("volume initialization rate")
-        || reason.contains("volumeinitializationrate")
-        || reason.contains("volume-initialization-rate")
+    let Some((_, code)) = before.rsplit_once("An error occurred (") else {
+        return false;
+    };
+    !code.is_empty()
+        && !matches!(
+            code,
+            "InternalError"
+                | "InternalFailure"
+                | "ServiceUnavailable"
+                | "Unavailable"
+                | "RequestLimitExceeded"
+                | "RequestTimeout"
+                | "RequestTimeoutException"
+        )
+        && !code.starts_with("Throttling")
 }
 
 /// If the launch changed during detach, the only safe disk is the exact

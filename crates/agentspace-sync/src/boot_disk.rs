@@ -138,29 +138,40 @@ pub fn cleanup(host: &Host<'_>, last_success: i64) -> Result<bool, Failure> {
         return Ok(false);
     }
     let disk = put::attached(host, &machine, root).map_err(fail)?;
-    if disk.machine.as_ref() != Some(&machine.id) || disk.snapshot.is_empty() {
-        return Ok(false);
-    }
     let items = inventory(host)?;
-    let Some(saved) = items.iter().find(|s| s.id == disk.snapshot) else {
-        return Ok(false);
-    };
-    if saved.machine != machine.id
-        || saved.state != "completed"
-        || saved.size > disk.size
-        || saved.started.0 >= root.attached.0
-        || !initialized(host, &disk.id)?
-    {
+    let launch = agentspace_driver_ec2::limits::kept::aws_instant(&machine.launch)
+        .ok_or_else(|| fail(UNKNOWN))?;
+    if last_success <= launch.0 {
         return Ok(false);
     }
-    if inspect(host)? != machine
-        || put::attached(host, &machine, root).map_err(fail)? != disk
-        || !inventory(host)?.contains(saved)
-    {
-        return Err(fail(UNKNOWN));
+    // A lease arriving during the save can leave the original root in
+    // place. Once it has booted successfully, its old save is redundant.
+    for saved in &items {
+        if saved.machine != machine.id
+            || saved.state != "completed"
+            || saved.size > disk.size
+            || saved.started >= launch
+        {
+            continue;
+        }
+        let source = saved.source == disk.id;
+        let restored = saved.id == disk.snapshot
+            && disk.machine.as_ref() == Some(&machine.id)
+            && saved.started.0 < root.attached.0
+            && initialized(host, &disk.id)?;
+        if !source && !restored {
+            continue;
+        }
+        if inspect(host)? != machine
+            || put::attached(host, &machine, root).map_err(fail)? != disk
+            || !inventory(host)?.contains(saved)
+        {
+            return Err(fail(UNKNOWN));
+        }
+        put::change(host, "delete-snapshot", &["--snapshot-id", &saved.id])?;
+        return Ok(true);
     }
-    put::change(host, "delete-snapshot", &["--snapshot-id", &saved.id])?;
-    Ok(true)
+    Ok(false)
 }
 
 fn initialized(host: &Host<'_>, id: &str) -> Result<bool, Failure> {
@@ -208,6 +219,18 @@ pub fn has_snapshot(aws: &dyn Aws, key: &HostKey, region: &str) -> Result<bool, 
     boot::read(aws, region, key).map(|items| !items.is_empty())
 }
 
-fn tags(host: &Host<'_>, machine: &str) -> Value {
-    json!([{"Key":"agentspace-boot","Value":host.key.host_name()},{"Key":"agentspace-boot-machine","Value":machine}])
+fn tags(host: &Host<'_>, machine: &str, launch: Option<&str>) -> Value {
+    let name = host.key.host_name();
+    let mut values = vec![
+        json!({"Key":"agentspace-boot","Value":name}),
+        json!({"Key":"agentspace-boot-machine","Value":machine}),
+    ];
+    let suffix = if let Some(time) = launch {
+        values.push(json!({"Key":"agentspace-boot-launch","Value":time}));
+        " (away)"
+    } else {
+        ""
+    };
+    values.push(json!({"Key":"Name","Value":format!("{name}-boot{suffix}")}));
+    Value::Array(values)
 }

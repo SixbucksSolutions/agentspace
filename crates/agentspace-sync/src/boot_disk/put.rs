@@ -123,10 +123,7 @@ pub(super) fn attached(host: &Host<'_>, m: &Machine, root: &Mapping) -> Check<Vo
 }
 
 fn save(host: &Host<'_>, m: &Machine, disk: &Volume) -> Check<()> {
-    let mut list = tags(host, &m.id);
-    let tags = list.as_array_mut().ok_or(UNKNOWN)?;
-    tags.push(json!({"Key":"agentspace-boot-launch","Value":m.launch}));
-    tags.push(json!({"Key":"Name","Value":format!("agentspace - {} - boot",host.key.host_name())}));
+    let list = tags(host, &m.id, Some(&m.launch));
     let spec = json!([{"ResourceType":"snapshot","Tags":list}]).to_string();
     same(host, m)?;
     change(
@@ -206,7 +203,7 @@ fn detach(
                 "--resources",
                 &disk.id,
                 "--tags",
-                &tags(host, &m.id).to_string(),
+                &tags(host, &m.id, None).to_string(),
             ],
         )
         .map_err(|_| UNKNOWN)?;

@@ -53,6 +53,7 @@ pub(super) struct World {
     ignore_modify: bool,
     initialized: bool,
     refuse_rate: bool,
+    replay: Option<String>,
     requests: RefCell<Vec<(Option<u64>, String)>>,
 }
 
@@ -125,6 +126,7 @@ impl World {
             ignore_modify: false,
             initialized: true,
             refuse_rate: false,
+            replay: None,
             requests: RefCell::default(),
         };
         w.reset();
@@ -323,6 +325,16 @@ impl World {
     fn check_tags(&self, row: &Value) {
         assert!(has_tag(row, BOOT, &self.key.host_name()));
         assert!(has_tag(row, MACHINE, INSTANCE));
+        let suffix = if row.get("VolumeSize").is_some() {
+            " (away)"
+        } else {
+            ""
+        };
+        assert!(has_tag(
+            row,
+            "Name",
+            &format!("{}-boot{suffix}", self.key.host_name())
+        ));
         assert!(
             row["Tags"].as_array().unwrap().iter().all(|tag| {
                 tag["Key"] != "agentspace-project" && tag["Key"] != "agentspace-kept"

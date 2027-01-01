@@ -236,3 +236,81 @@ fn a_child_tagged_for_a_different_host_is_left_and_a_fresh_one_is_made() {
     w.ready();
     w.check_tags(&w.root().unwrap());
 }
+
+#[test]
+fn an_existing_untagged_root_keeps_a_manual_termination_setting() {
+    let mut w = World::linux();
+    let disk = &mut w.volumes.get_mut()[0];
+    disk.as_object_mut().unwrap().remove("Tags");
+    disk["Attachments"][0]["DeleteOnTermination"] = json!(false);
+    assert_eq!(w.back().unwrap(), Back::WasThere);
+    assert_eq!(w.changes.get(), 0);
+    assert!(w.root().unwrap()["Attachments"][0]["DeleteOnTermination"] == false);
+}
+
+#[test]
+fn a_service_refusal_can_omit_the_rate_but_a_lost_reply_is_not_a_refusal() {
+    use crate::boot_disk::restore::rate_refused;
+    let reply = |code: &str| {
+        format!("An error occurred ({code}) when calling the CreateVolume operation: No")
+    };
+    assert!(rate_refused(&reply("ResourceLimitExceeded")));
+    for code in [
+        "InternalError",
+        "InternalFailure",
+        "ServiceUnavailable",
+        "Unavailable",
+        "RequestLimitExceeded",
+        "Throttling",
+        "ThrottlingException",
+        "RequestTimeout",
+    ] {
+        assert!(!rate_refused(&reply(code)));
+    }
+    assert!(!rate_refused("No reply"));
+}
+
+#[test]
+fn a_lease_before_detach_reclaims_the_save_only_after_a_later_success() {
+    let mut w = World::linux();
+    w.save();
+    w.advance(10);
+    assert!(!cleanup(&w.host(), w.now).unwrap());
+    w.relaunch();
+    assert!(!cleanup(&w.host(), w.now - 10).unwrap());
+    assert!(cleanup(&w.host(), w.now).unwrap());
+    assert!(w.snapshots.borrow().is_empty());
+    w.ready();
+}
+
+#[test]
+fn a_replayed_deleted_volume_id_leaves_the_snapshot_and_never_attaches() {
+    let mut w = World::linux();
+    w.make_child();
+    let old = w.volumes.get_mut().pop().unwrap();
+    w.replay = Some(old["VolumeId"].as_str().unwrap().into());
+    let before = w.count("attach-volume");
+    let error = w.back().unwrap_err();
+    assert!(error.message.contains("did not become available"));
+    assert_eq!(before, w.count("attach-volume"));
+    assert_eq!(w.snapshots.borrow().len(), 1);
+    assert!(w.root().is_none());
+}
+
+#[test]
+fn the_trial_start_without_a_root_leaves_the_launch_alone() {
+    let w = World::linux();
+    w.away();
+    let before = w.launch.clone();
+    let Err(AwsError::Failed(message)) = w.call(&Call {
+        region: REGION,
+        service: "ec2",
+        operation: "start-instances",
+        args: &["--instance-ids", INSTANCE],
+        output: Output::Checked,
+    }) else {
+        panic!("A rootless start succeeded")
+    };
+    assert!(message.contains("InvalidParameterValue") && message.contains(w.device));
+    assert!(w.launch == before);
+}

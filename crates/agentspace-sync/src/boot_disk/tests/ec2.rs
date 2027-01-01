@@ -143,6 +143,9 @@ impl World {
         let token = arg(call, "--client-token");
         assert!(!token.is_empty() && token.len() <= 64);
         self.requests.borrow_mut().push((rate, token.into()));
+        if let Some(id) = &self.replay {
+            return Ok(json!({"VolumeId":id}));
+        }
         if self.refuse_rate && rate.is_some() {
             return Err(AwsError::Failed("An error occurred (VolumeInitializationRateExceeded) when calling the CreateVolume operation: Rate exceeded".into()));
         }
@@ -174,6 +177,12 @@ impl World {
 
     fn write(&self, call: &Call) -> Result<Value, AwsError> {
         match call.operation {
+            "start-instances" if self.root().is_none() => {
+                return Err(AwsError::Failed(format!(
+                    "InvalidParameterValue: Instance does not have a volume attached at root ({})",
+                    self.device
+                )));
+            }
             "create-snapshot" => return Ok(self.save_volume(call)),
             "create-volume" => return self.restore(call),
             "delete-snapshot" => {
