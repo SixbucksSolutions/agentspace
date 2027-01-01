@@ -107,8 +107,8 @@ pub use clock::{Clock, SystemClock};
 pub use failure::failure_line;
 pub use gate::{AlwaysStart, StartGate};
 pub use guard::{
-    Described, DescribedState, HORIZON_COMMENT, Horizon, HorizonRead, describe_hosts, read_horizon,
-    send_horizon, send_horizon_on, stop_host,
+    Described, DescribedState, HORIZON_COMMENT, Horizon, HorizonRead, describe_hosts,
+    describe_hosts_with, read_horizon, send_horizon, send_horizon_on, stop_host,
 };
 pub use launch_time::{nanos_since_epoch, parse as parse_aws_time};
 pub use refused::{

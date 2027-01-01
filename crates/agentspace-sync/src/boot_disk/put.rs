@@ -83,9 +83,17 @@ pub(super) fn change(host: &Host<'_>, operation: &str, args: &[&str]) -> Result<
 }
 
 pub(super) fn selected<'a>(all: &'a [Snapshot], machine: &Machine) -> Check<Option<&'a Snapshot>> {
+    matching(all, &machine.id, &machine.launch)
+}
+
+pub(super) fn matching<'a>(
+    all: &'a [Snapshot],
+    instance: &str,
+    launch: &str,
+) -> Check<Option<&'a Snapshot>> {
     let mut matching = all
         .iter()
-        .filter(|s| s.machine == machine.id && s.launch == machine.launch);
+        .filter(|s| s.machine == instance && s.launch == launch);
     let item = matching.next();
     if matching.next().is_some() {
         return Err(SNAP);
@@ -180,7 +188,7 @@ fn advance(host: &Host<'_>, m: &Machine, dry: bool) -> Check<(Step, i64)> {
     if saved.state == "pending" {
         return Ok((Step::Waiting("The boot snapshot is not complete."), 0));
     }
-    if saved.state != "completed" || saved.size != disk.size {
+    if saved.state != "completed" {
         return Err(SNAP);
     }
     // A return can be interrupted before the start. No new pair then
@@ -195,7 +203,7 @@ fn advance(host: &Host<'_>, m: &Machine, dry: bool) -> Check<(Step, i64)> {
             0,
         ));
     }
-    if saved.source != disk.id || saved.bytes.is_none() {
+    if saved.source != disk.id || saved.size != disk.size || saved.bytes.is_none() {
         return Err(SNAP);
     }
     if all

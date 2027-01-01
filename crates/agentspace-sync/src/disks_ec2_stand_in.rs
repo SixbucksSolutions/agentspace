@@ -266,6 +266,14 @@ impl Ec2 {
         };
         let number = |name: &str| of(name).map(|n| n.parse::<i64>().unwrap());
         match call.operation {
+            "describe-snapshots"
+                if call
+                    .args
+                    .iter()
+                    .any(|a| a.starts_with("Name=tag:agentspace-boot,Values=")) =>
+            {
+                return Ok(json!({"Snapshots": []}));
+            }
             "describe-volumes" => {
                 let asked = format!("Name=tag:agentspace-platform,Values={}", self.platform);
                 if !call.args.contains(&asked.as_str()) {
@@ -278,10 +286,15 @@ impl Ec2 {
                 return Ok(self.describe_instances(call.args.contains(&INSTANCE)));
             }
             "describe-stacks" if self.stack_deleted.get() => {
-                return Err(AwsError::Failed("Stack does not exist".to_string()));
+                return Err(AwsError::Failed(format!(
+                    "Stack with id {} does not exist",
+                    call.args[1]
+                )));
             }
             "describe-stacks" => {
-                return Ok(json!({"Stacks": [{"StackStatus": "CREATE_COMPLETE"}]}));
+                return Ok(
+                    json!({"Stacks": [{"StackName":call.args[1],"StackStatus": "CREATE_COMPLETE"}]}),
+                );
             }
             // The next read says that it is stopping, and the one after that it has stopped.
             "stop-instances" => {

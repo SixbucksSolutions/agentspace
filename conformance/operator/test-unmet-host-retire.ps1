@@ -596,6 +596,11 @@ function Get-RtCallDisks([string]$Project, [string]$Platform) {
   "ec2 describe-volumes --region us-east-2 --output json --filters Name=tag:agentspace-project,Values=$Project Name=tag:agentspace-platform,Values=$Platform"
   "ec2 describe-snapshots --region us-east-2 --output json --owner-ids self --filters Name=tag:agentspace-project,Values=$Project Name=tag-key,Values=agentspace-kept"
 }
+# The boot inventory is read after the stack is gone, even on a rerun (D268 J19).
+function Get-RtCallBoot([string]$Name) {
+  "ec2 describe-volumes --region us-east-2 --output json --filters Name=tag:agentspace-boot,Values=$Name"
+  "ec2 describe-snapshots --region us-east-2 --output json --owner-ids self --filters Name=tag:agentspace-boot,Values=$Name"
+}
 # The registry text the stand-in saw at a call (the call's `hosts` member).
 function Get-RtHostsAtCall($Calls, [int]$Index) { if ($Calls.Count -gt $Index) { [string]$Calls[$Index].hosts } else { $null } }
 # The problems of a retired host: nothing of its own left, and the registry without its record.
@@ -670,6 +675,7 @@ function Test-RtStackCase {
   $rr = Get-RtRerun 'agentspace' $Platform $nm
   $want = Join-Lines @($Lines | ForEach-Object { $_.Replace('{S}', $stackN).Replace('{N}', $nm).Replace('{R}', $rr) })
   $wantCalls = @(Get-RtCallDisks 'agentspace' $Platform) + @($CallCodes | ForEach-Object { if ($_ -ceq 'D') { Get-CallStack $stackN } else { Get-RtCallDelete $stackN } })
+  if ($Leaves -ceq 'gone') { $wantCalls += @(Get-RtCallBoot $nm) }
   $seedCase = {
     $w = Initialize-RtWorld -Platform $Platform
     $steps = @($Describe | ForEach-Object { New-RtDescribeStep $_ $w.Stack })
@@ -680,7 +686,7 @@ function Test-RtStackCase {
   $left = if ($Leaves -ceq 'gone') { 'removes the host''s record and every file of it' } else { 'keeps every file and the host''s record, which has lost its instance_type (step 5)' }
   Test-RtOutcomes -Prefix $Name -Arguments (Get-RtRetireArgs 'agentspace' $Platform) -Seed $seedCase -Outcomes ([ordered]@{
       "exits $ExitWanted with exactly these lines on stderr and nothing on stdout" = { param($c) Get-RtRunProblems $c.Run $ExitWanted '' $want }
-      'makes exactly these AWS calls, in this order, and no ec2 or ssm call but the read of the host''s disks' = { param($c) Get-RtCallProblems $wantCalls }
+      'makes exactly these AWS calls, in this order, and no ec2 or ssm call but reads of the host''s disks' = { param($c) Get-RtCallProblems $wantCalls }
       $left = { param($c) if ($Leaves -ceq 'gone') { Get-RtGoneProblems $c } else { Get-RtKeptProblems $c } }
     })
 }
@@ -906,7 +912,7 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     $recs = [string[]]$l[1]
     Test-RtLine "${x}: $($l[0]) does not refuse the retire: it reads the host's disks, finds no stack and retires the host, and the lease state file is as it was" @('retire', '-Host', 'agentspace', '-Confirm', 'agentspace') -Exit 0 -AnyChange `
       -Seed { $w = Initialize-RtWorld -Leases $recs; Set-RtStack $w.Stack (New-Step '' (Get-RtDoesNotExist $w.Stack) 254); $w } `
-      -Stderr (Join-Lines @((Get-RtMsgGone $stackA), (Get-RtMsgRetired 'agentspace' $stackA))) -Calls (@(Get-RtCallDisks 'agentspace' 'linux/arm64') + @(Get-CallStack $stackA)) -Check {
+      -Stderr (Join-Lines @((Get-RtMsgGone $stackA), (Get-RtMsgRetired 'agentspace' $stackA))) -Calls (@(Get-RtCallDisks 'agentspace' 'linux/arm64') + @(Get-CallStack $stackA) + @(Get-RtCallBoot 'agentspace')) -Check {
       param($c)
       $leasesRel = '.agentspace\state\leases.json'
       if ($c.Before[$leasesRel] -cne (Get-RtMap)[$leasesRel]) { 'The lease state file was changed' }
@@ -922,12 +928,12 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     $nm = Get-PfHostName 'agentspace' $platL
     $stackN = Get-PfStack 'agentspace' $platL
     $want = Join-Lines (@((Get-RtMsgDeleting $stackN), (Get-RtMsgDeleted $stackN), (Get-RtMsgRetired $nm $stackN)) + @(Get-RtMsgDevice 'agentspace' $platL))
-    $wantCalls = @(Get-RtCallDisks 'agentspace' $platL) + @((Get-CallStack $stackN), (Get-RtCallDelete $stackN), (Get-CallStack $stackN))
+    $wantCalls = @(Get-RtCallDisks 'agentspace' $platL) + @((Get-CallStack $stackN), (Get-RtCallDelete $stackN), (Get-CallStack $stackN)) + @(Get-RtCallBoot $nm)
     Test-RtOutcomes -Prefix "${x}: a $platL host" -Arguments (Get-RtRetireArgs 'agentspace' $platL) -Seed {
       $w = Initialize-RtWorld -Platform $platL
       Set-RtStack $w.Stack @((New-RtStep $w.Stack 'CREATE_COMPLETE'), (New-Step '' (Get-RtDoesNotExist $w.Stack) 254)); $w } -Outcomes ([ordered]@{
         "exits 0 with the progress lines in order and the closing Retired line on stderr, and nothing on stdout; the two lines about its Tailscale device come last for a Windows host, and are not there for a Linux one $(Get-RtDeviceTag $platL)" = { param($c) Get-RtRunProblems $c.Run 0 '' $want }
-        'calls AWS exactly describe-stacks, delete-stack and describe-stacks, with the host''s own stack, after the read of the host''s disks, and makes no other ec2 or ssm call and starts no ssh or scp' = { param($c) Get-RtCallProblems $wantCalls }
+        'reads data disks, deletes only the host''s own stack, then reads its boot volumes and snapshots, and starts no ssh or scp' = { param($c) Get-RtCallProblems $wantCalls }
         'has removed the record''s instance_type, and changed nothing else in the registry, when it makes its first call about the stack (pin P16) (plant rr14-retire-keeps-type)' = { param($c)
           $first = @(Get-RtCallDisks 'agentspace' $platL).Count
           $t = Get-RtHostsAtCall @(Get-AwsCalls) $first
@@ -1138,7 +1144,7 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     param($p)
     if ($null -eq $second) { throw "The rerun could not be made: $why" }
     foreach ($m in @(Get-RtRunProblems $second 0 '' (Join-Lines @((Get-RtMsgGone $stackA), (Get-RtMsgRetired 'agentspace' $stackA))))) { $p.Add($m) }
-    Add-CallProblem $p 'The rerun''s AWS CLI' $secondCalls (@(Get-RtCallDisks 'agentspace' 'linux/arm64') + @(Get-CallStack $stackA))
+    Add-CallProblem $p 'The rerun''s AWS CLI' $secondCalls (@(Get-RtCallDisks 'agentspace' 'linux/arm64') + @(Get-CallStack $stackA) + @(Get-RtCallBoot 'agentspace'))
     foreach ($m in @(Get-RtGoneProblems $first)) { $p.Add($m) }
   }
   # A host with no record has nothing to retire, and its laptop files that outlived its record are removed.

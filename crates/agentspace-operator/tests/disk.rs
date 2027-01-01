@@ -1712,11 +1712,47 @@ fn retire_refuses_when_the_disks_cannot_be_read() {
 #[test]
 fn retire_goes_on_when_the_host_has_no_disk_left() {
     let laptop = Laptop::new();
-    laptop.reads(&[&[Volume::available(VOL_D, "D", 200).state("deleting")]]);
+    laptop.reads(&[&[Volume::available(VOL_D, "D", 200).state("deleting")], &[]]);
+    laptop.ok("ec2-describe-snapshots", r#"{"Snapshots":[]}"#);
     laptop.fail("cloudformation-describe-stacks", NO_STACK);
     let run = laptop.run(&RETIRE);
     assert_eq!(run.code, Some(0), "{}", run.err());
-    assert_eq!(laptop.calls(), [read_call(), stack_call()]);
+    assert_eq!(
+        laptop.calls(),
+        [
+            read_call(),
+            aws(
+                "ec2",
+                "describe-snapshots",
+                &[
+                    "--owner-ids",
+                    "self",
+                    "--filters",
+                    "Name=tag:agentspace-project,Values=xpired",
+                    "Name=tag-key,Values=agentspace-kept"
+                ]
+            ),
+            stack_call(),
+            aws(
+                "ec2",
+                "describe-volumes",
+                &[
+                    "--filters",
+                    "Name=tag:agentspace-boot,Values=xpired.windows-amd64"
+                ]
+            ),
+            aws(
+                "ec2",
+                "describe-snapshots",
+                &[
+                    "--owner-ids",
+                    "self",
+                    "--filters",
+                    "Name=tag:agentspace-boot,Values=xpired.windows-amd64"
+                ]
+            )
+        ]
+    );
 }
 
 #[test]
@@ -2450,18 +2486,22 @@ fn retire_of_a_linux_host_whose_disks_cannot_be_read_is_refused() {
 
 // Plants: G-RETIRE-NO-LINUX, G-PLATFORM-TAG.
 #[test]
-fn retire_of_a_linux_host_with_no_disk_goes_on_after_one_read() {
+fn retire_of_a_linux_host_with_no_disk_checks_boot_resources_after_the_stack() {
     for nix in [ARM, AMD] {
         let laptop = nix.laptop("stopped", &[]);
-        laptop.fail(
-            "cloudformation-describe-stacks",
-            "Stack with id x does not exist",
-        );
+        laptop.ok("ec2-describe-snapshots", r#"{"Snapshots":[]}"#);
+        laptop.fail("cloudformation-describe-stacks", &nix.no_stack());
         let run = laptop.run(&retire_args(nix));
         assert_eq!(run.code, Some(0), "{}", run.err());
         assert_eq!(
             laptop.keys(),
-            ["ec2-describe-volumes", "cloudformation-describe-stacks"]
+            [
+                "ec2-describe-volumes",
+                "ec2-describe-snapshots",
+                "cloudformation-describe-stacks",
+                "ec2-describe-volumes",
+                "ec2-describe-snapshots"
+            ]
         );
         assert_eq!(laptop.calls()[0], nix.read_call());
     }

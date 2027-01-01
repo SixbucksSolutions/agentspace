@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/boot_disk.rs b/crates/agentspace-sync/src/boot_disk.rs
+--- a/crates/agentspace-sync/src/boot_disk.rs
++++ b/crates/agentspace-sync/src/boot_disk.rs
+@@ -85,5 +85,5 @@
+             .leases
+             .iter()
+-            .any(|r| lease_on_host(r, key) && is_live(r, now))
++            .any(|r| lease_on_host(r, key) && is_live(r, now) && !putting_away)
+         {
+             return Err("The host has a live lease.");

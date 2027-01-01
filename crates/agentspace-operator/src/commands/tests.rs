@@ -1230,17 +1230,46 @@ fn status_of_an_instance_going_away_with_no_root_volume_prints_disk_as_a_dash() 
     }
 }
 
+const BOOT_READ: &str =
+    "ec2 describe-snapshots --owner-ids self --filters Name=tag-key,Values=agentspace-boot";
+
+fn boot_snapshot(host: &str, machine: &str) -> Value {
+    json!({
+        "SnapshotId":format!("snap-{}", &machine[2..]), "VolumeId":VOLUME,
+        "StartTime":"2020-01-02T00:00:00Z", "VolumeSize":12,
+        "FullSnapshotSizeInBytes":9_126_805_504_i64,"State":"completed","Encrypted":true,
+        "Tags":[{"Key":"agentspace-boot","Value":host},
+                {"Key":"agentspace-boot-machine","Value":machine},
+                {"Key":"agentspace-boot-launch","Value":"2020-01-01T00:00:00+00:00"}]
+    })
+}
+
+fn saved_line() -> String {
+    let time = status::saved_since(
+        1_577_923_200,
+        FakeReach::default().local_offset(1_577_923_200),
+    );
+    format!("Disk      put away, 8.5 of 12 GiB, since {time}")
+}
+
 #[test]
-fn a_stopped_host_with_no_mapping_at_its_root_has_no_boot_disk() {
+fn a_stopped_host_with_no_mapping_at_its_root_needs_a_save_of_this_launch() {
     for count in [0, 1] {
         let mut answer = instance("stopped");
+        answer["Reservations"][0]["Instances"][0]["InstanceId"] = json!(ID);
         // Keep either no mappings or just the data disk.
         answer["Reservations"][0]["Instances"][0]["BlockDeviceMappings"]
             .as_array_mut()
             .unwrap()
             .truncate(count);
         let home = home_with_cache("status-no-boot-disk");
-        let rig = Rig::new(&home, false, false, vec![ok(answer)]);
+        let saved = boot_snapshot("swimcoach", ID);
+        let rig = Rig::new(
+            &home,
+            false,
+            false,
+            vec![ok(answer.clone()), ok(json!({"Snapshots":[saved]}))],
+        );
         rig.run(&request(Command::Status)).unwrap();
         assert_eq!(
             rig.say.lines(),
@@ -1249,11 +1278,48 @@ fn a_stopped_host_with_no_mapping_at_its_root_has_no_boot_disk() {
                 format!("Instance  {ID}"),
                 "State     stopped".to_string(),
                 "Type      m9g.xlarge".to_string(),
-                "Disk      no boot disk".to_string(),
+                saved_line(),
                 "SSM       -".to_string(),
             ]
         );
-        assert_eq!(rig.aws.calls().len(), 1);
+        assert_eq!(
+            rig.aws.calls(),
+            [
+                format!("ec2 describe-instances --instance-ids {ID}"),
+                BOOT_READ.to_string()
+            ]
+        );
+        for fault in [
+            "absent",
+            "machine",
+            "launch",
+            "pending",
+            "size",
+            "duplicate",
+            "truncated",
+        ] {
+            let mut row = saved.clone();
+            match fault {
+                "machine" => row["Tags"][1]["Value"] = json!(OTHER_ID),
+                "launch" => row["Tags"][2]["Value"] = json!("2019-12-31T00:00:00Z"),
+                "pending" => row["State"] = json!("pending"),
+                "size" => row["FullSnapshotSizeInBytes"] = Value::Null,
+                _ => (),
+            }
+            let snapshots = match fault {
+                "absent" => json!({"Snapshots":[]}),
+                "duplicate" => {
+                    let mut extra = row.clone();
+                    extra["SnapshotId"] = json!(format!("snap-{}", "a".repeat(17)));
+                    json!({"Snapshots":[row,extra]})
+                }
+                "truncated" => json!({"Snapshots":[row],"NextToken":"more"}),
+                _ => json!({"Snapshots":[row]}),
+            };
+            let rig = Rig::new(&home, false, false, vec![ok(answer.clone()), ok(snapshots)]);
+            assert!(rig.run(&request(Command::Status)).is_err(), "{fault}");
+            assert!(rig.reach.calls().is_empty());
+        }
     }
 }
 

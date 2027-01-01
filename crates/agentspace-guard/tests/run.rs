@@ -1665,13 +1665,11 @@ fn an_expired_sign_in_at_a_send_ends_the_run() {
 // What it never writes (operator.md, guard, What it MUST NOT do; state.md, The guard's files).
 // ---------------------------------------------------------------------------------------------
 
-/// What it MUST NOT do: write the host registry or the lease state file, nor write back an
-/// instance ID read from a stack, nor take `hosts.lock`, nor make any
-/// folder of its own but `.agentspace`: the bytes of both files are the same after the run, and
-/// the folder holds `guard.lock`, `guard.log`, the two files and, since the run stopped a host,
-/// `leases.lock` alone, the home holding nothing else.
+/// The guard MUST NOT change either registry, cache an instance ID from
+/// a stack or take hosts.lock. The stopped delta row lacks boot details,
+/// so only delta starts a wait (D268 J18). Stopping alpha takes leases.lock.
 #[test]
-fn it_writes_neither_state_file_and_makes_no_other_file() {
+fn it_preserves_both_state_files_and_times_only_the_unverified_boot_disk() {
     let w = mixed("writes-nothing");
     let hosts = std::fs::read(w.hosts_path()).unwrap();
     let leases = std::fs::read(w.leases_path()).unwrap();
@@ -1682,9 +1680,15 @@ fn it_writes_neither_state_file_and_makes_no_other_file() {
         leases,
         "leases.json"
     );
+    let timers = std::fs::read(w.agentspace().join("boot-attention.json")).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&timers).unwrap(),
+        json!({"delta": z(now())})
+    );
     assert_eq!(
         w.listing(&w.agentspace()),
         strings(&[
+            "boot-attention.json",
             "guard.lock",
             "guard.log",
             "hosts.json",

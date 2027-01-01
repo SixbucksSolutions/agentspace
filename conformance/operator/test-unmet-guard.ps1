@@ -413,15 +413,26 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
     Set-GdLeases @((New-GdLease alpha released -Released (Get-GdAgo 200)))
     Set-GdAws -Instance @($boxStopped, (New-GdInstance -Id $i1 -Launch $cY.Launch), (New-GdInstance -Id $i2 -Launch $cY.Launch))
   }
-  Test-GuardCase -Name "${gRace}: AGENTSPACE_STATE_DIR moves the lease state file the guard reads, and nothing else: the host that the other folder's lease explains is not stopped, and guard.log, guard.lock and hosts.json stay under the home's .agentspace" -Environment @{ AGENTSPACE_STATE_DIR = $otherState } -Expect @{
+  Test-GuardCase -Name "${gRace}: AGENTSPACE_STATE_DIR moves the lease state and boot timer together. The lease protects alpha. The guard log, guard lock and host registry stay under the home's .agentspace" -Environment @{ AGENTSPACE_STATE_DIR = $otherState } -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressStopping 'beta' $i2), (Get-GdClosing 3 2 1 0)))
     Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2)), (Get-CallStop $i2), (Get-GdCallSend $i1), (Get-GdCallRead $i1))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineStopped 'beta' $cY.Launch))
       Get-GdSendProblems -Expected @{ $i1 = $cY.Exp } -Run $run -Started $started
-      $extra = @(Get-ChildItem -LiteralPath $otherState -Force | Where-Object { $_.Name -cnotin 'leases.json', 'leases.lock' })
-      if ($extra.Count -gt 0) { "The state folder holds $($extra.Count) file or folder beside leases.json and its lock" }
+      $extra = @(Get-ChildItem -LiteralPath $otherState -Force | Where-Object { $_.Name -cnotin 'leases.json', 'leases.lock', 'boot-attention.json' })
+      if ($extra.Count -gt 0) { "The state folder holds $($extra.Count) unexpected files or folders" }
+      # The stopped swimcoach row lacks boot details, so the guard starts its wait (D268 J18).
+      $timer = Join-Path $otherState 'boot-attention.json'
+      if (-not (Test-Path -LiteralPath $timer -PathType Leaf)) { 'The moved state folder lacks the boot timer' }
+      else {
+        $waits = Get-Content -LiteralPath $timer -Raw | ConvertFrom-Json -AsHashtable -DateKind String
+        $at = $waits['swimcoach']
+        if ($waits.Count -ne 1 -or $at -isnot [string] -or $at -cnotmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$' -or
+            $at -clt (Format-GdTime $started.AddSeconds(-2)) -or $at -cgt (Format-GdTime $started.AddSeconds([double]$run.Elapsed + 2))) {
+          'Expected one boot timer for swimcoach starting during this run'
+        }
+      }
       if (-not (Test-Path -LiteralPath (Get-GdLockPath))) { 'guard.lock was not made beside hosts.json' } } } -Setup $ySetupLog
   Test-GuardCase -Name "${gRace}: without AGENTSPACE_STATE_DIR naming it, the lease in another state folder explains no host: the same host is stopped, its stop time counted from the home's own lease state file" -Expect @{
     Exit = 0

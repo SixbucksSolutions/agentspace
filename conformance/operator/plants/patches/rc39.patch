@@ -38,8 +38,9 @@ diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/ru
              }
          }
      }
-@@ -673,6 +654,30 @@ fn execute_with(
-         storage::check(input, &hosts, &leases, aws, &mut run)?;
+@@ -698,7 +679,31 @@ fn execute_with_time(
+         pass.check(&hosts, &leases, &observed, &mut run)
+             .map_err(|error| run.ends("boot-disk", error))?;
      }
  
 +    for (index, instance_id, stop_at) in stops {

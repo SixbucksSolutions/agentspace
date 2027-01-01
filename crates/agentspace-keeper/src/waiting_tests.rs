@@ -656,6 +656,14 @@ fn the_reason_is_the_gets_warning_or_what_became_of_it() {
                   agentspace lease get: another line.\r\n";
     let cases: Vec<(Answer, &str)> = vec![
         (
+            answer(
+                0,
+                "{}\n",
+                "agentspace lease get: warning: The lease's host is not ready: could not bring back its boot disk (boot-disk).\n",
+            ),
+            "The lease's host is not ready: could not bring back its boot disk (boot-disk).",
+        ),
+        (
             answer(0, "{}\n", warned),
             "The lease's host is not ready: a made-up cause.",
         ),

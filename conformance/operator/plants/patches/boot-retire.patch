@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-operator/src/retire/boot.rs b/crates/agentspace-operator/src/retire/boot.rs
+--- a/crates/agentspace-operator/src/retire/boot.rs
++++ b/crates/agentspace-operator/src/retire/boot.rs
+@@ -103,5 +103,5 @@
+         delete("delete-volume", "--volume-id", id)?;
+     }
+-    for snapshot in &snapshots {
++    for snapshot in snapshots.iter().take(0) {
+         delete("delete-snapshot", "--snapshot-id", &snapshot.id)?;
+     }

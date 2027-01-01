@@ -70,6 +70,18 @@ pub fn describe_hosts(
     region: &str,
     ids: &[&str],
 ) -> Result<Vec<Described>, Failure> {
+    describe_hosts_with(aws, region, ids, |_, _| {})
+}
+
+/// The same read, also offering each unambiguous instance to the guard's
+/// boot disk selection. A partial or duplicate answer offers no observation
+/// for an uncertain machine. The horizon rules still use the first match.
+pub fn describe_hosts_with(
+    aws: &dyn Aws,
+    region: &str,
+    ids: &[&str],
+    mut observe: impl FnMut(usize, &Value),
+) -> Result<Vec<Described>, Failure> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -97,12 +109,22 @@ pub fn describe_hosts(
 
     Ok(ids
         .iter()
-        .map(|&id| Described {
-            id: id.to_string(),
-            state: elements
+        .enumerate()
+        .map(|(index, &id)| {
+            let mut matches = elements
                 .iter()
-                .find(|element| element.get("InstanceId").and_then(Value::as_str) == Some(id))
-                .map_or(DescribedState::Unknown, |element| described_state(element)),
+                .filter(|element| element.get("InstanceId").and_then(Value::as_str) == Some(id));
+            let first = matches.next();
+            if let Some(row) = first
+                && answer["NextToken"].is_null()
+                && matches.next().is_none()
+            {
+                observe(index, row);
+            }
+            Described {
+                id: id.to_string(),
+                state: first.map_or(DescribedState::Unknown, |element| described_state(element)),
+            }
         })
         .collect())
 }

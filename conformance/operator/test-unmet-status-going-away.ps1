@@ -17,7 +17,7 @@
 # `-`), no failure line and no volume call for it, and `SSM       -`; `Instance`, `State` and `Type`
 # print as for any instance. That holds for `status`, `status -Host` and `status -All`. Under `-All` that
 # host's `Leases` (and, where it applies, `Guard`) lines follow as for any host, and the host does not
-# count as failed. D269 P4 adds a stopped host with an empty root slot. It reads "no boot disk".
+# count as failed. D269 P4 adds a stopped host with an empty root slot. It needs a matching snapshot.
 # A root mapping without a volume ID is still malformed on a stopped host.
 #
 # What it does: it runs the operator in a throwaway home with stand-ins for `aws`, `ssh` and `scp` that
@@ -129,11 +129,23 @@ Invoke-HostFile -FileName 'test-unmet-status-going-away.ps1' -Body {
   $secP = 'operator.md#status'
   $secC = 'operator.md#calls-by-command'
 
+  $snapshotCall = 'ec2 describe-snapshots --region us-east-2 --output json --owner-ids self --filters Name=tag-key,Values=agentspace-boot'
+  $snapshot = @{
+    SnapshotId = 'snap-' + ('a' * 17); State = 'completed'; Encrypted = $true
+    VolumeId = (Get-VolumeOf $iGone); VolumeSize = 12; FullSnapshotSizeInBytes = 9126805504
+    StartTime = '2020-01-02T00:00:00Z'
+    Tags = @(
+      @{ Key = 'agentspace-boot'; Value = 'agentspace' }
+      @{ Key = 'agentspace-boot-machine'; Value = $iGone }
+      @{ Key = 'agentspace-boot-launch'; Value = '2020-01-01T00:00:00+00:00' })
+  }
+  $saved = ConvertTo-Json -Depth 8 -Compress -InputObject @{ Snapshots = @($snapshot) }
+  $since = ([DateTimeOffset]::FromUnixTimeSeconds(1577923200)).ToLocalTime().ToString('h:mmtt \o\n yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture).ToLowerInvariant()
   # Three hosts in the registry's order: swimcoach's, the host whose instance is going away, a normal host.
   $setHosts = {
     param([string]$GoneState, $GoneMappings)
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'ready' -InstanceId $iGone), (New-HostRecord -Project 'zeta' -State 'ready' -InstanceId $iNext))
-    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $idBox) @{ "ec2 describe-instances $iGone" = @(New-Step (New-DescribeDoc -Id $iGone -State $GoneState -Mappings $GoneMappings)) } (Get-HealthyAnswers -Id $iNext))
+    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $idBox) @{ 'ec2 describe-snapshots' = @(New-Step $saved); "ec2 describe-instances $iGone" = @(New-Step (New-DescribeDoc -Id $iGone -State $GoneState -Mappings $GoneMappings)) } (Get-HealthyAnswers -Id $iNext))
     Set-PendingLeases @('swimcoach', 'agentspace', 'zeta')
   }
   # The calls of a run over those three hosts, one region: the going-away host is named by the one
@@ -193,17 +205,17 @@ Invoke-HostFile -FileName 'test-unmet-status-going-away.ps1' -Body {
     } } -Setup { & $setHosts 'terminated' @() }
 
   # A stopped machine with a known root name and no mapping there still has a state and leases.
-  $stopped = @("Instance  $iGone", 'State     stopped', 'Type      m9g.xlarge', 'Disk      no boot disk', 'SSM       -')
+  $stopped = @("Instance  $iGone", 'State     stopped', 'Type      m9g.xlarge', "Disk      put away, 8.5 of 12 GiB, since $since", 'SSM       -')
   Test-HostCase "${secS}: a stopped host with only a data disk keeps its state and lease count without a volume or SSM call" @('status', '-All') @{
-    Exit = 0; Calls = $callsAll
+    Exit = 0; Calls = $callsAll + @($snapshotCall)
     Stderr = (Join-Lines (Join-Parts @((Get-RunningPart 'swimcoach' $idBox), (@(Get-HostLineOf 'agentspace') + $stopped + @('Leases    1 live')), (Get-RunningPart 'zeta' $iNext)))) } -Setup {
     & $setHosts 'stopped' @((New-VolumeMapping '/dev/sdf' $iGone))
   }
-  Test-HostCase "${secP}: a stopped host with no mappings has no boot disk and needs only the instance read" @('status', '-Host', 'agentspace') @{
-    Exit = 0; Calls = @((Get-CallDescribe $iGone))
+  Test-HostCase "${secP}: a stopped host with no mappings reports the matching boot snapshot" @('status', '-Host', 'agentspace') @{
+    Exit = 0; Calls = @((Get-CallDescribe $iGone), $snapshotCall)
     Stderr = (Join-Lines $stopped) } -Setup {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'ready' -InstanceId $iGone))
-    Set-AwsScenario @{ "ec2 describe-instances $iGone" = @(New-Step (New-DescribeDoc -Id $iGone -State 'stopped' -Mappings @())) }
+    Set-AwsScenario @{ 'ec2 describe-snapshots' = @(New-Step $saved); "ec2 describe-instances $iGone" = @(New-Step (New-DescribeDoc -Id $iGone -State 'stopped' -Mappings @())) }
   }
 
   # ============ Controls: a missing or malformed root still fails here ============

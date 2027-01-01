@@ -157,7 +157,7 @@ function New-TgAws {
     'echo {"Volumes":[]}',
     'exit /b 0',
     ':stack',
-    'echo An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id x does not exist 1>&2',
+    'echo An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id %~8 does not exist 1>&2',
     'exit /b 254')
 }
 
@@ -270,7 +270,7 @@ function Test-TgRound([string]$Prefix, [switch]$WithWriter) {
   } catch { $why = $_.Exception.Message } finally { if ($null -ne $writer) { Stop-TgWriter $writer } }
   $made = { if ($null -eq $after) { throw "The round could not be run: $why" } }
 
-  Invoke-PfCase "${Prefix}: all sixteen exit 0 with their own lines on stderr, nothing on stdout, and the three AWS calls each makes (no plant: none of the plants makes a retire fail beside another)" {
+  Invoke-PfCase "${Prefix}: all sixteen exit 0 with their own lines on stderr, nothing on stdout, and the five AWS calls each makes (no plant: none of the plants makes a retire fail beside another)" {
     param($p)
     & $made
     if ($runs.Count -ne 16) { $p.Add("There are $($runs.Count) results, not 16"); return }
@@ -285,7 +285,7 @@ function Test-TgRound([string]$Prefix, [switch]$WithWriter) {
     $snapshots = @($calls | Where-Object { $_ -ceq 'ec2 describe-snapshots' }).Count
     $disks = @($calls | Where-Object { $_ -ceq 'ec2 describe-volumes' }).Count
     $stacks = @($calls | Where-Object { $_ -ceq 'cloudformation describe-stacks' }).Count
-    if ($disks -ne 16 -or $stacks -ne 16 -or $snapshots -ne 16 -or $calls.Count -ne 48) { $p.Add("The AWS CLI was called $($calls.Count) times, $disks for disks, $snapshots for snapshots and $stacks for stacks, not 16 of each") }
+    if ($disks -ne 32 -or $stacks -ne 16 -or $snapshots -ne 32 -or $calls.Count -ne 80) { $p.Add("The AWS CLI was called $($calls.Count) times, $disks for disks, $snapshots for snapshots and $stacks for stacks. Expected 32, 32 and 16") }
     if (@(Get-SshCalls).Count -ne 0 -or @(Get-ScpCalls).Count -ne 0) { $p.Add('ssh or scp was started') }
   }
   Invoke-PfCase "${Prefix}: every other host's line is byte for byte as it was, in its place (plant rk2-next-line)" {
@@ -457,7 +457,9 @@ Invoke-HostFile -FileName 'test-retire-together.ps1' -Body {
     Add-CallProblem $p 'The rerun''s AWS CLI' $secondCalls @(
       "ec2 describe-volumes --region us-east-2 --output json --filters Name=tag:agentspace-project,Values=agentspace Name=tag:agentspace-platform,Values=linux/amd64",
       "ec2 describe-snapshots --region us-east-2 --output json --owner-ids self --filters Name=tag:agentspace-project,Values=agentspace Name=tag-key,Values=agentspace-kept",
-      (Get-CallStack $w.Stack))
+      (Get-CallStack $w.Stack),
+      "ec2 describe-volumes --region us-east-2 --output json --filters Name=tag:agentspace-boot,Values=$($w.Name)",
+      "ec2 describe-snapshots --region us-east-2 --output json --owner-ids self --filters Name=tag:agentspace-boot,Values=$($w.Name)")
   }
   Invoke-PfCase "${rt}: R the rerun leaves everything gone: the record, the folder and the alias, and the host's lines of known_hosts marked (plants rk1-r-again, rk2-next-line, rk3-first-only)" {
     param($p)

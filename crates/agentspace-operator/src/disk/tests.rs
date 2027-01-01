@@ -792,6 +792,10 @@ fn retire_of_a_host_with_no_disk_of_its_own_goes_on_after_one_read() {
                 describe.clone(),
                 format!("cloudformation delete-stack --stack-name {stack}"),
                 describe,
+                format!("ec2 describe-volumes --filters Name=tag:agentspace-boot,Values={name}"),
+                format!(
+                    "ec2 describe-snapshots --owner-ids self --filters Name=tag:agentspace-boot,Values={name}"
+                ),
             ],
             "{platform}"
         );
