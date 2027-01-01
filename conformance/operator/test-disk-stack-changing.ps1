@@ -195,7 +195,7 @@ Invoke-DgCase 'lock' $lockName {
 function Set-DgOpen($H, $S, [object]$StackStep) {
   $volume = @{ id = $diskVolume; project = 'agentspace'; platform = 'linux/arm64'; name = $disk; letter = ''; size = 64; iops = 3000; mbps = 125; instance = $hostId }
   Write-HpFile -H $H -Path (Join-Path $S.Dir 'ec2-disks.json') -Text (ConvertTo-Json -Compress -Depth 8 -InputObject @{ zone = $zone; devices = @('/dev/sda1', '/dev/sdf'); volumes = @($volume); changes = @{}; next = 0 })
-  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = @{ 'cloudformation describe-stacks' = @($StackStep) }; rules = @(); disks = @{} }
+  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = @{ 'cloudformation describe-stacks' = @($StackStep); 'ec2 describe-snapshots' = @((New-HpStep '{"Snapshots":[]}')) }; rules = @(); disks = @{} }
 }
 function Get-DgOps($Calls, [string]$Operation) { @($Calls | Where-Object { $_['kind'] -ceq 'aws' -and $_['a'][1] -ceq $Operation }) }
 
