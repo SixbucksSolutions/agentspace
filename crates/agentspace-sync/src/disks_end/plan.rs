@@ -46,7 +46,13 @@ impl Disk {
         Ok(json!({"name":name,"gib":gib,"became":became}))
     }
 
-    fn verify(&self, due: i64, machine: Option<&Machine>, retain: bool) -> Check<()> {
+    fn verify(
+        &self,
+        due: i64,
+        machine: Option<&Machine>,
+        retain: bool,
+        starting: bool,
+    ) -> Check<()> {
         // A disk of a later lease cannot turn a typo in an old release
         // into authority to delete the other disks of that hold.
         if retain && !self.before(due) && !self.copies.iter().any(|s| s.state == "completed") {
@@ -55,6 +61,7 @@ impl Disk {
             ));
         }
         if retain
+            && !starting
             && self.before(due)
             && self.volume.is_some()
             && machine.is_some_and(|m| m.since.is_none())
@@ -131,6 +138,7 @@ pub(super) fn read(
     due: i64,
     keep: &BTreeSet<String>,
     report: &mut Vec<Value>,
+    starting: bool,
 ) -> Check<BTreeMap<String, Disk>> {
     let snapshots =
         kept::inventory(host.aws, host.region, &host.key.project).map_err(|_| UNCERTAIN)?;
@@ -183,7 +191,7 @@ pub(super) fn read(
         ));
     }
     for (name, disk) in &disks {
-        disk.verify(due, machine, keep.contains(name))?;
+        disk.verify(due, machine, keep.contains(name), starting)?;
     }
     Ok(disks)
 }

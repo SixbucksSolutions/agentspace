@@ -716,7 +716,7 @@ function Write-StaleThree {
 # Whether the calls are those of checks that release the pending lease c, then read host p and keep it: c's release, status -All, the
 # host's status -Host and ssh, repeated, at least two whole checks; the last group MAY be part of a third.
 function Test-PendingThenReads($Calls) {
-  $four = @("cli lease release $(Get-TestId 'c')", 'op status -All', 'op status -Host p -Quiet', 'ssh')
+  $four = @("cli lease release $(Get-TestId 'c') --silent-hour", 'op status -All', 'op status -Host p -Quiet', 'ssh')
   $texts = @(Get-CallShapes $Calls)
   $ok = $texts.Count -ge 8
   for ($i = 0; $ok -and $i -lt $texts.Count; $i++) { if ($texts[$i] -cne $four[$i % 4]) { $ok = $false } }
@@ -739,10 +739,10 @@ function Test-PendingLinesAlone($Snapshot) { $Snapshot.Entries.Count -ge 2 -and 
     $readyLine = "alive acted project=p platform=linux/arm64 last=$(Format-IdleTime $base.AddMinutes(-90)) released=1 of=1"
     Add-IdleCheck (($texts -join '|') -ceq "$pendingLine|$readyLine") 'The first lines are the pending lease''s alive acted line, then the ready lease''s with last=<the proof file''s time> released=1 of=1' -Plants 'ka1-stale-kept', 'ka3-alive-ignored' -Why (Get-IdleLogReason)
     $calls = @($snap.Calls)
-    $wantCalls = @("cli lease release $(Get-TestId 'c')", 'op status -All', 'op status -Host p -Quiet', 'ssh', "cli lease release $(Get-TestId 'a')")
+    $wantCalls = @("cli lease release $(Get-TestId 'c') --silent-hour", 'op status -All', 'op status -Host p -Quiet', 'ssh', "cli lease release $(Get-TestId 'a') --silent-hour")
     $got = @(Get-CallShapes @($calls | Select-Object -First 5))
     Add-IdleCheck (($got -join '|') -ceq ($wantCalls -join '|')) 'The check releases the pending lease, then runs status -All, status -Host p -Quiet and ssh, then releases the ready lease' -Plants 'ka1-stale-kept' -Why "Calls: $($calls.Count)."
-    $readyReleased = @(Get-Releases $calls | Where-Object { (Format-Call $_) -ceq "cli lease release $(Get-TestId 'a')" }).Count
+    $readyReleased = @(Get-Releases $calls | Where-Object { (Format-Call $_) -ceq "cli lease release $(Get-TestId 'a') --silent-hour" }).Count
     Add-IdleCheck ($readyReleased -ge 1 -and (Test-NoStart $noStart 'unset')) 'lease release is not given AGENTSPACE_NO_START, for the ready lease or the pending one' -Plants 'ka1-stale-kept', 'ka19-no-start-everywhere' -Why "Releases recorded: $($noStart.Count); with it unset: $(@($noStart | Where-Object { $_ -ceq 'unset' }).Count); of the ready lease: $readyReleased."
     Add-IdleCheck ((Get-Downs $calls).Count -eq 0) 'No host is stopped: the check only releases' -NoPlant 'no plant of the table adds a down' -Why "down calls: $((Get-Downs $calls).Count)."
     $readySaid = @($snap.Entries | Where-Object { (Get-LineText $_) -ceq $readyLine }).Count
@@ -810,7 +810,7 @@ function Test-PendingLinesAlone($Snapshot) { $Snapshot.Entries.Count -ge 2 -and 
     $first = if ($snap.Entries.Count -ge 1) { $snap.Entries[0] } else { $null }
     Add-IdleCheck ($null -ne $first -and $first.Kind -ceq 'acted' -and $first.Released -eq 2 -and $first.Of -eq 2) 'The line is alive acted ... released=2 of=2: the resident lease is released with the plain one' -Plants 'ka1-stale-kept', 'ka6-resident-skipped' -Why (Get-IdleLogReason)
     $rel = @(Get-Releases $snap.Calls | Select-Object -First 2)
-    Add-IdleCheck ((Get-CallJoin $rel) -ceq "cli lease release $(Get-TestId 'a')|cli lease release $(Get-TestId 'b')") 'The resident lease, then the plain one, are released in the file''s order' -Plants 'ka1-stale-kept', 'ka6-resident-skipped' -Why "Releases: $(@(Get-Releases $snap.Calls).Count)."
+    Add-IdleCheck ((Get-CallJoin $rel) -ceq "cli lease release $(Get-TestId 'a') --silent-hour|cli lease release $(Get-TestId 'b') --silent-hour") 'The resident lease, then the plain one, are released in the file''s order' -Plants 'ka1-stale-kept', 'ka6-resident-skipped' -Why "Releases: $(@(Get-Releases $snap.Calls).Count)."
     Add-IdleTripwires
   } }
 
@@ -830,7 +830,7 @@ function Test-PendingLinesAlone($Snapshot) { $Snapshot.Entries.Count -ge 2 -and 
     $want = @('idle failed step=host host=alpha reason=ssh exited 255.', "alive acted project=beta platform=linux/arm64 last=$created released=1 of=1")
     Add-IdleCheck (($texts -join '|') -ceq ($want -join '|')) 'The lines are idle failed step=host host=alpha reason=ssh exited 255., then beta''s alive acted line' -Plants 'ka1-stale-kept', 'ka7-unreadable-released', 'ka12-unreadable-ends-check' -Why (Get-IdleLogReason)
     $rel = @(Get-Releases $snap.Calls)
-    Add-IdleCheck ($rel.Count -ge 1 -and @($rel | Where-Object { (Format-Call $_) -cne "cli lease release $(Get-TestId 'b')" }).Count -eq 0) 'Only beta''s lease is released; alpha''s is left' -Plants 'ka7-unreadable-released', 'ka12-unreadable-ends-check' -Why "Releases: $($rel.Count)."
+    Add-IdleCheck ($rel.Count -ge 1 -and @($rel | Where-Object { (Format-Call $_) -cne "cli lease release $(Get-TestId 'b') --silent-hour" }).Count -eq 0) 'Only beta''s lease is released; alpha''s is left' -Plants 'ka7-unreadable-released', 'ka12-unreadable-ends-check' -Why "Releases: $($rel.Count)."
     Add-IdleTripwires
   } }
 
@@ -852,7 +852,7 @@ function Test-PendingLinesAlone($Snapshot) { $Snapshot.Entries.Count -ge 2 -and 
     $want = "alive acted project=p platform=windows/amd64 last=$(Format-IdleTime $base.AddMinutes(-90)) released=1 of=1"
     Add-IdleCheck ($null -ne $first -and (Get-LineText $first) -ceq $want) 'The first line is alive acted project=p platform=windows/amd64 last=<the proof file''s time> released=1 of=1' -Plants 'ka1-stale-kept', 'ka3-alive-ignored', 'ka30-windows-left', 'ka32-host-name-passed' -Why (Get-IdleLogReason)
     $calls = @($snap.Calls)
-    $wantCalls = @('op status -All', 'op status -Host p -Platform windows/amd64 -Quiet', 'ssh', "cli lease release $(Get-TestId 'a')")
+    $wantCalls = @('op status -All', 'op status -Host p -Platform windows/amd64 -Quiet', 'ssh', "cli lease release $(Get-TestId 'a') --silent-hour")
     $got = @(Get-CallShapes @($calls | Select-Object -First 4))
     Add-IdleCheck (($got -join '|') -ceq ($wantCalls -join '|')) 'The check runs status -All, status -Host p -Platform windows/amd64 -Quiet and ssh, then releases the lease' -Plants 'ka1-stale-kept', 'ka30-windows-left', 'ka32-host-name-passed' -Why "Calls: $($calls.Count)."
     Add-IdleCheck (Test-SshRead $sshCalls 'agentspace-host.p.windows-amd64' -Windows) 'ssh receives exactly ten arguments: the four -o pairs, the alias agentspace-host.p.windows-amd64 and pwsh with the encoded script of the Windows read' -Plants 'ka8-no-setenv', 'ka30-windows-left', 'ka32-host-name-passed', 'ka33-linux-remote-to-windows' -Why "ssh calls: $($sshCalls.Count); arguments of the first: $(if ($sshCalls.Count -ge 1) { $sshCalls[0].Args.Count } else { 0 })."
@@ -899,7 +899,7 @@ function Test-PendingLinesAlone($Snapshot) { $Snapshot.Entries.Count -ge 2 -and 
     $want = @('idle failed step=host host=p.windows-amd64 reason=ssh exited 1.', "alive acted project=q platform=linux/arm64 last=$created released=1 of=1")
     Add-IdleCheck (($texts -join '|') -ceq ($want -join '|')) 'The lines are idle failed step=host host=p.windows-amd64 reason=ssh exited 1., then q''s alive acted line' -Plants 'ka1-stale-kept', 'ka7-unreadable-released', 'ka11-stopped-left', 'ka12-unreadable-ends-check', 'ka30-windows-left', 'ka32-host-name-passed' -Why (Get-IdleLogReason)
     $rel = @(Get-Releases $snap.Calls)
-    Add-IdleCheck ($rel.Count -ge 1 -and @($rel | Where-Object { (Format-Call $_) -cne "cli lease release $(Get-TestId 'b')" }).Count -eq 0) 'Only q''s lease is released; the Windows host''s is left' -Plants 'ka1-stale-kept', 'ka7-unreadable-released', 'ka11-stopped-left', 'ka12-unreadable-ends-check' -Why "Releases: $($rel.Count)."
+    Add-IdleCheck ($rel.Count -ge 1 -and @($rel | Where-Object { (Format-Call $_) -cne "cli lease release $(Get-TestId 'b') --silent-hour" }).Count -eq 0) 'Only q''s lease is released; the Windows host''s is left' -Plants 'ka1-stale-kept', 'ka7-unreadable-released', 'ka11-stopped-left', 'ka12-unreadable-ends-check' -Why "Releases: $($rel.Count)."
     Add-IdleTripwires
   } }
 
@@ -918,7 +918,7 @@ function Test-PendingLinesAlone($Snapshot) { $Snapshot.Entries.Count -ge 2 -and 
     $want = "alive acted project=p platform=linux/amd64 last=$(Format-IdleTime $base.AddMinutes(-90)) released=1 of=1"
     Add-IdleCheck ($null -ne $first -and (Get-LineText $first) -ceq $want) 'The first line is alive acted project=p platform=linux/amd64 last=<the proof file''s time> released=1 of=1' -Plants 'ka1-stale-kept', 'ka3-alive-ignored', 'ka31-linux-amd64-left', 'ka32-host-name-passed' -Why (Get-IdleLogReason)
     $calls = @($snap.Calls)
-    $wantCalls = @('op status -All', 'op status -Host p -Platform linux/amd64 -Quiet', 'ssh', "cli lease release $(Get-TestId 'a')")
+    $wantCalls = @('op status -All', 'op status -Host p -Platform linux/amd64 -Quiet', 'ssh', "cli lease release $(Get-TestId 'a') --silent-hour")
     $got = @(Get-CallShapes @($calls | Select-Object -First 4))
     Add-IdleCheck (($got -join '|') -ceq ($wantCalls -join '|')) 'The check runs status -All, status -Host p -Platform linux/amd64 -Quiet and ssh, then releases the lease' -Plants 'ka1-stale-kept', 'ka31-linux-amd64-left', 'ka32-host-name-passed' -Why "Calls: $($calls.Count)."
     Add-IdleCheck (Test-SshRead $sshCalls 'agentspace-host.p.linux-amd64') 'ssh receives exactly ten arguments: the four -o pairs, the alias agentspace-host.p.linux-amd64 and the remote command of a linux/arm64 host' -Plants 'ka8-no-setenv', 'ka29-codex-unread', 'ka31-linux-amd64-left', 'ka32-host-name-passed' -Why "ssh calls: $($sshCalls.Count); arguments of the first: $(if ($sshCalls.Count -ge 1) { $sshCalls[0].Args.Count } else { 0 })."
@@ -991,7 +991,7 @@ function Test-PendingLinesAlone($Snapshot) { $Snapshot.Entries.Count -ge 2 -and 
     $first = if ($snap.Entries.Count -ge 1) { $snap.Entries[0] } else { $null }
     Add-IdleCheck ($null -ne $first -and (Get-LineText $first) -ceq "alive acted project=p platform=linux/arm64 last=$created released=1 of=1") 'The line is alive acted project=p platform=linux/arm64 last=<the record''s time> released=1 of=1' -Plants 'ka1-stale-kept', 'ka11-stopped-left' -Why (Get-IdleLogReason)
     $got = @($snap.Calls | Select-Object -First 2 | ForEach-Object { Format-Call $_ })
-    Add-IdleCheck (($got -join '|') -ceq "op status -All|cli lease release $(Get-TestId 'a')") 'status -All, then the release: no status -Host and no ssh to a stopped host' -Plants 'ka1-stale-kept', 'ka11-stopped-left' -Why "Calls: $($snap.Calls.Count)."
+    Add-IdleCheck (($got -join '|') -ceq "op status -All|cli lease release $(Get-TestId 'a') --silent-hour") 'status -All, then the release: no status -Host and no ssh to a stopped host' -Plants 'ka1-stale-kept', 'ka11-stopped-left' -Why "Calls: $($snap.Calls.Count)."
     Add-IdleTripwires
   } }
   $a8 = @(
@@ -1051,7 +1051,7 @@ function Test-PendingLinesAlone($Snapshot) { $Snapshot.Entries.Count -ge 2 -and 
       if ($exitCode -eq 1) {
         $want = @('idle failed step=release host=alpha reason=lease release exited 1.', "alive acted project=beta platform=linux/arm64 last=$created released=1 of=1")
         Add-IdleCheck (($texts -join '|') -ceq ($want -join '|')) 'The lines are idle failed step=release host=alpha reason=lease release exited 1., then beta''s alive acted line, and none for alpha' -Plants 'ka1-stale-kept', 'ka9-release-goes-on' -Why (Get-IdleLogReason)
-        Add-IdleCheck ((Get-CallJoin @($rel | Select-Object -First 2)) -ceq "cli lease release $(Get-TestId 'a')|cli lease release $(Get-TestId 'c')") 'Alpha''s second lease is not tried; beta''s is released' -Plants 'ka9-release-goes-on' -Why "Releases: $($rel.Count)."
+        Add-IdleCheck ((Get-CallJoin @($rel | Select-Object -First 2)) -ceq "cli lease release $(Get-TestId 'a') --silent-hour|cli lease release $(Get-TestId 'c') --silent-hour") 'Alpha''s second lease is not tried; beta''s is released' -Plants 'ka9-release-goes-on' -Why "Releases: $($rel.Count)."
       } else {
         $want = @("alive acted project=alpha platform=linux/arm64 last=$created released=2 of=2", "alive acted project=beta platform=linux/arm64 last=$created released=1 of=1")
         Add-IdleCheck (($texts -join '|') -ceq ($want -join '|')) 'A release that exits 3 counts as released: alpha''s line says released=2 of=2' -Plants 'ka1-stale-kept', 'ka10-exit3-fails' -Why (Get-IdleLogReason)
@@ -1275,7 +1275,7 @@ function Test-PendingLinesAlone($Snapshot) { $Snapshot.Entries.Count -ge 2 -and 
       $code = Wait-Watch $p 60
       Add-IdleCheck ($held -and $code -eq 0) 'Once the release has ended the keeper ends with exit 0' -NoPlant 'no plant of the table changes an exit code' -Why "The exit code was $code (-999 means it did not end in time)."
       $calls = @(Read-IdleCalls)
-      $wantCalls = "op status -All|cli lease release $(Get-TestId 'a')"
+      $wantCalls = "op status -All|cli lease release $(Get-TestId 'a') --silent-hour"
       if ($second) {
         Add-IdleCheck ((Get-CallJoin $calls) -ceq $wantCalls) 'The second lease''s release is never started' -Plants 'ka24-end-starts-more' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
         Add-IdleCheck ($held -and @(Read-IdleLog).Count -eq 0) 'No line is written: the host still has a lease, which the next keeper''s check finds' -Plants 'ka24-end-starts-more' -Why (Get-IdleLogReason)
@@ -1305,7 +1305,7 @@ function Test-PendingLinesAlone($Snapshot) { $Snapshot.Entries.Count -ge 2 -and 
     Add-IdleCheck (($texts -join '|') -ceq ($want -join '|')) 'The lines are idle failed step=host host=alpha reason=The status report gives no state for the host., then beta''s alive acted line' -Plants 'ka1-stale-kept', 'ka11-stopped-left', 'ka25-exit1-fails-whole', 'ka26-no-state-released' -Why (Get-IdleLogReason)
     $calls = @($snap.Calls)
     $rel = @(Get-Releases $calls)
-    $ofBeta = "cli lease release $(Get-TestId 'b')"
+    $ofBeta = "cli lease release $(Get-TestId 'b') --silent-hour"
     $reads = @($calls | Where-Object { $_.Prog -ceq 'ssh' -or (Format-Call $_) -clike 'op status -Host*' })
     Add-IdleCheck ($rel.Count -ge 1 -and @($rel | Where-Object { (Format-Call $_) -cne $ofBeta }).Count -eq 0 -and $reads.Count -eq 0) 'Beta''s lease is released and alpha''s never, with no status -Host and no ssh' -Plants 'ka1-stale-kept', 'ka11-stopped-left', 'ka25-exit1-fails-whole', 'ka26-no-state-released' -Why "Releases: $($rel.Count); reads: $($reads.Count)."
     Add-IdleTripwires
@@ -1379,7 +1379,7 @@ function Test-PendingLinesAlone($Snapshot) { $Snapshot.Entries.Count -ge 2 -and 
     Add-IdleCheck (($texts -join '|') -ceq ($want -join '|')) 'The lines are idle failed step=host host=alpha reason=The host is not in the status report., then beta''s alive acted line' -Plants 'ka1-stale-kept', 'ka11-stopped-left', 'ka25-exit1-fails-whole' -Why (Get-IdleLogReason)
     $calls = @($snap.Calls)
     $rel = @(Get-Releases $calls)
-    $ofBeta = "cli lease release $(Get-TestId 'b')"
+    $ofBeta = "cli lease release $(Get-TestId 'b') --silent-hour"
     $reads = @($calls | Where-Object { $_.Prog -ceq 'ssh' -or (Format-Call $_) -clike 'op status -Host*' })
     Add-IdleCheck ($rel.Count -ge 1 -and @($rel | Where-Object { (Format-Call $_) -cne $ofBeta }).Count -eq 0 -and $reads.Count -eq 0) 'Beta''s lease is released and alpha''s never, with no status -Host and no ssh' -Plants 'ka1-stale-kept', 'ka11-stopped-left', 'ka25-exit1-fails-whole' -Why "Releases: $($rel.Count); reads: $($reads.Count)."
     Add-IdleTripwires

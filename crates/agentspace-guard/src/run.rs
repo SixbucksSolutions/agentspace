@@ -17,6 +17,8 @@
 //! (operator.md, guard, Its streams), so the [`Say`] the operator hands the guard MUST print
 //! `warning` whatever `-Quiet` says, and suppress `progress` alone.
 
+mod storage;
+
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -659,6 +661,12 @@ fn execute_with(
         if !unread.is_empty() {
             clock.sleep(READ_INTERVAL);
         }
+    }
+
+    // Even a stopped host (or a record with no instance) can have disks.
+    // A failed second read leaves every remaining host for the next pass.
+    if unread_again.is_none() {
+        storage::check(input, &hosts, &leases, aws, &mut run)?;
     }
 
     // Step 8: the closing line. A line the log dropped was said once, at the first drop, and the

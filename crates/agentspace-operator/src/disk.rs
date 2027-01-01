@@ -35,7 +35,7 @@ use agentspace_sync::disk_gate::may_change_disks;
 use agentspace_sync::disks::{
     AGAIN, Asked, Disk, HostDisks, Instance, PAUSE, Place, command_line, label, read, remove_line,
 };
-use agentspace_sync::disks_end::{self, End, Mode};
+use agentspace_sync::disks_end::{self, Caller};
 use agentspace_values::{disk_letter, disk_max_gib};
 
 use crate::cli::{DiskAction, WINDOWS_AMD64};
@@ -145,7 +145,7 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
     }
 }
 
-fn end_target<'a>(
+pub(crate) fn end_target<'a>(
     parts: &'a Parts,
     host: &'a HostRef,
     state_dir: &'a std::path::Path,
@@ -163,7 +163,7 @@ fn end_target<'a>(
     }
 }
 
-/// D266 P1. Until the lease reader is wired in, no hold can authorize a deletion.
+/// D265 H13. The lease check and the entire end share this run lock.
 /// An absent lock is harmless for a dry run with no hold. It MUST NOT create one.
 fn end(parts: &Parts, host: &HostRef, dry_run: bool) -> Result<(), Failure> {
     let home = &parts.ctx.home;
@@ -181,15 +181,22 @@ fn end(parts: &Parts, host: &HostRef, dry_run: bool) -> Result<(), Failure> {
     let state_dir = parts.reach.lease_state_dir(parts.ctx);
     let clock = |region: &str| disks_end::ec2_time(region, &parts.ctx.system_root);
     let target = end_target(parts, host, &state_dir, &clock);
-    let keep = Default::default();
-    let mode = if dry_run { Mode::DryRun } else { Mode::Real };
-    let report = disks_end::end(&target, End::Never, &keep, mode)?;
+    let caller = if dry_run {
+        Caller::DryRun
+    } else {
+        Caller::Command
+    };
+    let outcome = disks_end::apply_hold(&target, caller)?;
     if dry_run {
-        for line in disks_end::dry_lines(&target, &report, &keep) {
+        for line in disks_end::dry_lines(&target, &outcome.report, &outcome.keep) {
             parts.report.report(&line);
         }
-    } else {
+    } else if outcome.end.is_none() {
         parts.say.progress("No disk is due to end.", None);
+    } else if let Some(reason) = outcome.report["why"].as_str() {
+        parts.say.progress(reason, None);
+    } else {
+        parts.say.progress("The disk end is complete.", None);
     }
     Ok(())
 }

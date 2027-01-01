@@ -40,6 +40,10 @@ fn only(array: &Value) -> Option<&Value> {
 /// A stack in the middle of a change can have an old instance in its outputs.
 /// One answer gives both the status and the ID so they cannot be from two reads.
 pub(super) fn stopped(host: &Host<'_>) -> Check<Option<Machine>> {
+    inspect(host, false).map(|(machine, _)| machine)
+}
+
+pub(super) fn inspect(host: &Host<'_>, for_run: bool) -> Check<(Option<Machine>, bool)> {
     let response = match host.aws.call(&Call {
         region: host.region,
         service: "cloudformation",
@@ -53,7 +57,7 @@ pub(super) fn stopped(host: &Host<'_>) -> Check<Option<Machine>> {
                 .trim_end()
                 .ends_with(&format!("Stack with id {} does not exist", host.stack)) =>
         {
-            return Ok(None);
+            return Ok((None, false));
         }
         _ => return Err(STACK),
     };
@@ -100,7 +104,7 @@ pub(super) fn stopped(host: &Host<'_>) -> Check<Option<Machine>> {
                     .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
                     .any(|word| word == id) =>
         {
-            return Ok(None);
+            return Ok((None, false));
         }
         _ => return Err(INSTANCE),
     };
@@ -109,8 +113,9 @@ pub(super) fn stopped(host: &Host<'_>) -> Check<Option<Machine>> {
         .filter(|row| row["InstanceId"] == id)
         .ok_or(INSTANCE)?;
     match instance["State"]["Name"].as_str() {
-        Some("terminated") => Ok(None),
-        Some("stopped") => read_machine(instance, id).map(Some).ok_or(INSTANCE),
+        Some("terminated") => Ok((None, false)),
+        Some("stopped") => Ok((Some(read_machine(instance, id).ok_or(INSTANCE)?), false)),
+        Some("running") if for_run => Ok((Some(read_machine(instance, id).ok_or(INSTANCE)?), true)),
         Some("stopping" | "shutting-down") => {
             Err(Pause::Waiting("The host's machine is stopping."))
         }

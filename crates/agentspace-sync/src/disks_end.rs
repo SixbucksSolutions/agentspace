@@ -7,6 +7,7 @@
 
 mod actions;
 mod date;
+mod hold;
 mod machine;
 mod plan;
 mod return_disk;
@@ -24,6 +25,7 @@ use agentspace_state::{format_time, parse_time, write_atomically_within};
 use serde_json::{Value, json};
 
 pub use date::ec2_time;
+pub use hold::{Caller, Outcome, after_stop, apply_hold, before_run, is_done};
 pub use return_disk::bring_back;
 
 /// The host as recorded, the caller's two folders and the two independent clocks.
@@ -42,6 +44,7 @@ pub struct Host<'a> {
 pub enum Mode {
     Real,
     DryRun,
+    BeforeRun,
 }
 
 /// UTC seconds. An explicit release is certain by itself (D224 T6).
@@ -96,11 +99,11 @@ pub fn end(
         }
     };
     let path = host_dir_keyed(host.home, host.key).join("disks-end.json");
-    if mode == Mode::Real {
+    if mode != Mode::DryRun {
         remember_deletions(&path, &host.key.platform, &when, &mut disks);
     }
     let report = json!({"end":when,"state":state,"why":why,"disks":disks,"at":at});
-    if mode == Mode::Real {
+    if mode != Mode::DryRun {
         let note = why
             .map(|reason| format!(" reason={reason}"))
             .unwrap_or_default();
@@ -157,6 +160,8 @@ fn remember_deletions(path: &Path, platform: &str, when: &str, disks: &mut Vec<V
     }
 }
 
+const KEPT_IN_PLACE: &str = "The new lease takes over the kept disks.";
+
 fn advance(
     host: &Host<'_>,
     due: i64,
@@ -180,10 +185,33 @@ fn advance(
             return Err(Pause::Waiting("The second clock has not reached the end."));
         }
     }
-    let machine = machine::stopped(host)?;
-    let plan = plan::read(host, machine.as_ref(), due, keep, disks)?;
-    if mode == Mode::Real {
-        return actions::apply(host, machine.as_ref(), due, keep, &plan, disks);
+    let starting = mode == Mode::BeforeRun;
+    let (machine, running) = machine::inspect(host, starting)?;
+    let plan = plan::read(host, machine.as_ref(), due, keep, disks, starting)?;
+    if starting {
+        // A run uses the same complete plan as a dry run. Only a
+        // verified discard warrants stopping a running machine (W5).
+        let discard = plan
+            .iter()
+            .any(|(name, disk)| disk.before(due) && !keep.contains(name));
+        if running && discard {
+            let id = &machine
+                .as_ref()
+                .ok_or(Pause::Held("The machine is unknown."))?
+                .id;
+            actions::stop(host, id)?;
+            return Err(Pause::Waiting("The host's machine is stopping."));
+        }
+        if discard {
+            actions::apply(host, machine.as_ref(), due, keep, &plan, disks, true)?;
+        }
+        if !keep.is_empty() {
+            return Err(Pause::Waiting(KEPT_IN_PLACE));
+        }
+        return Ok(());
+    }
+    if mode != Mode::DryRun {
+        return actions::apply(host, machine.as_ref(), due, keep, &plan, disks, false);
     }
     for ((name, disk), line) in plan.iter().zip(disks) {
         if disk.before(due) {

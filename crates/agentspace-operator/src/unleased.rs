@@ -44,6 +44,7 @@ use std::time::Duration;
 use agentspace_hosts::{HostKey, HostsError, RunLock, SetupCause, host_for_keyed};
 use agentspace_operator_api::{Aws, AwsError, Call, Failure};
 use agentspace_sync::disk_gate::change_under_way;
+use agentspace_sync::disks_end;
 use serde_json::Value;
 
 use crate::Request;
@@ -294,6 +295,14 @@ fn down_unleased(parts: &Parts, key: &HostKey, asker: Asker) -> Result<End, Fail
         )));
     }
     stop_saying_first(parts, &host, first)?;
+
+    // D265 H13. Recheck the leases under their lock, since one can
+    // arrive during the stop. A held disk does not undo an accepted stop.
+    let clock = |region: &str| disks_end::ec2_time(region, &parts.ctx.system_root);
+    let target = crate::disk::end_target(parts, &host, &state_dir, &clock);
+    if let Err(f) = disks_end::after_stop(&target, parts.clock) {
+        parts.report.report(&f.message);
+    }
     drop(run_lock);
     Ok(End::Accepted)
 }

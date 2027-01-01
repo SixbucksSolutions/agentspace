@@ -61,6 +61,10 @@ fn prune(host: &Host<'_>, copies: &[Snapshot], keep: Option<&Snapshot>) -> Check
     Ok(())
 }
 
+pub(super) fn stop(host: &Host<'_>, id: &str) -> Check<()> {
+    change(host, "stop-instances", &["--instance-ids", id])
+}
+
 pub(super) fn apply(
     host: &Host<'_>,
     machine: Option<&Machine>,
@@ -68,6 +72,7 @@ pub(super) fn apply(
     keep: &BTreeSet<String>,
     plan: &BTreeMap<String, Disk>,
     lines: &mut [Value],
+    starting: bool,
 ) -> Check<()> {
     let mut waiting = None;
     for ((name, disk), line) in plan.iter().zip(lines) {
@@ -75,6 +80,9 @@ pub(super) fn apply(
             continue;
         }
         let retain = keep.contains(name);
+        if starting && retain {
+            continue;
+        }
         // An already put-away disk can be kept again without a new
         // volume. Nothing about this end changes its contents.
         if retain && disk.volume.is_none() {

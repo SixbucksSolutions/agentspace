@@ -82,6 +82,10 @@ fn next_step(waiting: &[Request]) -> Option<Step> {
 
 /// What the step reaches the host with. A test gives its own.
 pub(crate) struct Tools<'a> {
+    /// Which hold the run settled before it started the machine.
+    pub end: Option<i64>,
+    /// Whether a disk kept by an earlier hold may need to return.
+    pub restore: bool,
     /// The driver's placement call, which returns each waiting lease with its disks.
     pub place: crate::provision::Place,
     pub remote: &'a dyn Remote,
@@ -119,6 +123,36 @@ pub(crate) struct On<'a> {
     pub region: &'a str,
     /// The stack in this host's registry record.
     pub stack: &'a str,
+}
+
+impl On<'_> {
+    fn host_disks<'a>(
+        &'a self,
+        alias: &'a str,
+        warned: &'a std::cell::Cell<bool>,
+    ) -> HostDisks<'a> {
+        HostDisks {
+            warned,
+            aws: self.aws,
+            region: self.region,
+            say: self.say,
+            clock: self.tools.clock,
+            remote: self.tools.remote,
+            seam: self.tools.seam,
+            key: self.key,
+            alias,
+            sign: self.tools.sign,
+        }
+    }
+
+    pub(crate) fn restore_kept(&self, asked: &[Asked<'_>]) -> Result<(), Failure> {
+        let warned = std::cell::Cell::new(false);
+        let alias = self.key.operator_alias();
+        let disks = self.host_disks(&alias, &warned);
+        let mut instance = disks.instance(self.id)?;
+        crate::disks_end::bring_back(&disks, &mut instance, asked)?;
+        Ok(())
+    }
 }
 
 /// How the step tells the run's log and the lease records what it did.
@@ -200,18 +234,7 @@ impl Progress {
             .collect();
         let alias = on.key.operator_alias();
         let warned = std::cell::Cell::new(self.warned);
-        let disks = HostDisks {
-            warned: &warned,
-            aws: on.aws,
-            region: on.region,
-            say: on.say,
-            clock: on.tools.clock,
-            remote: on.tools.remote,
-            seam: on.tools.seam,
-            key: on.key,
-            alias: &alias,
-            sign: on.tools.sign,
-        };
+        let disks = on.host_disks(&alias, &warned);
         let needs_ebs = new.iter().any(|l| !l.disks.is_empty());
         let (mut granted, mut instance, there) =
             match needs_ebs.then(|| look(&disks, on.id, on.stack)) {

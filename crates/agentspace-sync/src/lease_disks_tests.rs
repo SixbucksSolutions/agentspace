@@ -60,7 +60,9 @@ fn no_scratch() -> Result<(), Failure> {
 /// Tools for a run whose leases ask for no disk: whatever uses one of them fails its test.
 pub(crate) fn no_host_tools(platform: &str) -> Tools<'static> {
     Tools {
-        place: agentspace_driver_ec2::place_pending_with_disks_keyed,
+        end: None,
+        restore: false,
+        place: agentspace_driver_ec2::place_pending_after_end,
         remote: &NoHost,
         clock: &NoHost,
         seam: agentspace_platforms::for_platform(platform).unwrap(),
@@ -342,7 +344,7 @@ impl Case {
     fn try_run(&self, run: Run) {
         self.run_using(
             run,
-            agentspace_driver_ec2::place_pending_with_disks_keyed,
+            agentspace_driver_ec2::place_pending_after_end,
             &no_scratch,
         );
     }
@@ -356,6 +358,8 @@ impl Case {
         let platform = agentspace_platforms::for_platform(&self.key.platform).unwrap();
         let clock = Slept::default();
         let tools = Tools {
+            end: None,
+            restore: false,
             place,
             remote: self,
             clock: &clock,
@@ -1283,7 +1287,9 @@ fn make_waiting(
 ) {
     let (clock, say) = (Slept::default(), FakeSay::default());
     let tools = Tools {
-        place: agentspace_driver_ec2::place_pending_with_disks_keyed,
+        end: None,
+        restore: false,
+        place: agentspace_driver_ec2::place_pending_after_end,
         remote: case,
         clock: &clock,
         seam: agentspace_platforms::for_platform(&case.key.platform).unwrap(),
@@ -1360,8 +1366,9 @@ fn waiting_for_scratch(
     ctx: &agentspace_driver_api::Context,
     key: &HostKey,
     ready: &HashSet<String>,
+    end: Option<i64>,
 ) -> Result<agentspace_driver_ec2::PendingPlaced, agentspace_driver_api::Failure> {
-    let mut result = agentspace_driver_ec2::place_pending_with_disks_keyed(ctx, key, ready)?;
+    let mut result = agentspace_driver_ec2::place_pending_after_end(ctx, key, ready, end)?;
     for lease in &mut result.waiting {
         if lease.lease_id == id(1) {
             lease.disks = requested_disks(&[(SCRATCH, 0)]);
@@ -2182,7 +2189,9 @@ fn a_plain_lease_on_a_held_host_whose_gpu_failed_gets_its_disk() {
     );
     let clock = Slept::default();
     let tools = Tools {
-        place: agentspace_driver_ec2::place_pending_with_disks_keyed,
+        end: None,
+        restore: false,
+        place: agentspace_driver_ec2::place_pending_after_end,
         remote: &case,
         clock: &clock,
         seam: agentspace_platforms::for_platform(on.0).unwrap(),

@@ -5,7 +5,7 @@
 //!
 //! - **The steps MUST run in operator.md's order**: the record found (and the project list read
 //!   only for a project with no record), the log opened, the run lock taken without waiting, the
-//!   start recorded, then deploy, start and wait, the host's set-up, the GPU's setup on a host that
+//!   start recorded, the previous hold settled, then deploy, start and wait, the host's set-up, the GPU's setup on a host that
 //!   has one ([`crate::gpu`]; D206 N3), the record made
 //!   `ready`, `place_pending` with the disks its leases ask for, and the sign-in line. The first failure
 //!   among steps 4 to 7 ends the run.
@@ -13,6 +13,7 @@
 //!   D245 P2; #0652).
 //! - **A lease that asks for a disk MUST be placed only once this run has seen each of its disks ready, and
 //!   MUST NOT keep any other lease waiting** ([`place_with_disks`]; [`crate::lease_disks`]; D217 K3): the
+//!   disks kept by the previous hold MUST return before even a plain lease is placed (D265 H8). Then
 //!   leases with no disk are placed first. A disk that fails leaves its lease `pending` and the host
 //!   `ready`, and the run exits 0.
 //! - **A run MUST NOT take a `ready` record out of `ready`** (D48; P3): on such a record step 3
@@ -103,6 +104,7 @@ use agentspace_operator_api::{
 use crate::capacity::{self, NotRemoved};
 use crate::deploy::{self, Attempt, FailedDeploy, full_home, read_hosts};
 use crate::deploy_events::FailedOperation;
+use crate::disks_end;
 use crate::fingerprint::NoFingerprint;
 use crate::gpu;
 use crate::lease_disks;
@@ -433,7 +435,7 @@ fn why_text(why: &str) -> String {
 /// leases waits (state.md, The lease state lock). A lock not taken is
 /// `agentspace: The lease state lock <path> is held by another program; try again.`, and one that
 /// cannot be opened for any other reason `agentspace: Cannot take <path>: <error>.` (pin P35).
-fn take_lease_lock(state_dir: &Path) -> Result<agentspace_state::LockGuard, Failure> {
+pub(crate) fn take_lease_lock(state_dir: &Path) -> Result<agentspace_state::LockGuard, Failure> {
     let path = state_dir.join("leases.lock");
     agentspace_state::lock(state_dir).map_err(|e| match e {
         agentspace_state::StoreError::Busy => step_failed(&format!(
@@ -471,6 +473,44 @@ fn read_leases(state_dir: &Path) -> Result<Vec<agentspace_state::Record>, Failur
                 state_dir.join("leases.json").display()
             ))
         })
+}
+
+/// The disk check is now the first reader of the lease file. As at step 4.3,
+/// a failed read after taking the lease lock leaves no type or fingerprint.
+/// A successful read leaves the quick start's choice intact.
+pub(crate) fn read_before_run(
+    host: &disks_end::Host<'_>,
+) -> Result<Vec<agentspace_state::Record>, Failure> {
+    match read_leases(host.state_dir) {
+        Ok(leases) => Ok(leases),
+        Err(f) => {
+            crate::registry::remove_full_run_keyed(host.home, host.key, true)?;
+            Err(f)
+        }
+    }
+}
+
+/// D265 H13. Both kinds of start and a resize come after this step. Read
+/// the region again under the run lock, since the first look preceded it.
+fn settle_previous_hold(
+    ctx: &Context,
+    env: Env<'_>,
+    at: &Failing<'_>,
+    clock: &dyn agentspace_box::Clock,
+) -> Result<disks_end::Outcome, Failure> {
+    let record = host_after_deploy(at.home, at.key)?;
+    let state_dir = state_dir_for(ctx, env)?;
+    let host = disks_end::Host {
+        key: at.key,
+        home: at.home,
+        state_dir: &state_dir,
+        stack: &record.stack,
+        region: record.region(),
+        aws: at.aws,
+        now: agentspace_state::now(),
+        aws_time: &|region| disks_end::ec2_time(region, &ctx.system_root),
+    };
+    disks_end::before_run(&host, clock)
 }
 
 /// What the run's deploy step decides from the leases at one reading's time (step 4.3), for
@@ -907,6 +947,7 @@ pub(crate) type Place = fn(
     &agentspace_driver_api::Context,
     &HostKey,
     &HashSet<String>,
+    Option<i64>,
 ) -> Result<PendingPlaced, agentspace_driver_api::Failure>;
 
 /// What a placing step came to, once every lease it could place is placed ([`place_with_disks`]).
@@ -943,6 +984,28 @@ impl Placement {
     }
 }
 
+/// An ordinary request for a larger disk can be met in the return
+/// itself. A copy request is a separate creation, never a resize of a
+/// kept disk. No lease lock crosses a call to AWS or the host.
+fn restore_kept(ctx: &Context, env: Env<'_>, on: &lease_disks::On<'_>) -> Result<(), Failure> {
+    let state_dir = state_dir_for(ctx, env)?;
+    let leases = {
+        let _lock = take_lease_lock(&state_dir)?;
+        read_leases(&state_dir)?
+    };
+    let asked: Vec<_> = leases
+        .iter()
+        .filter(|r| r.state == "pending" && agentspace_hosts::lease_on_host(r, on.key))
+        .flat_map(|r| &r.disks)
+        .filter(|d| d.from.is_none())
+        .map(|d| crate::disks::Asked {
+            name: &d.name,
+            gib: d.gib,
+        })
+        .collect();
+    on.restore_kept(&asked)
+}
+
 /// Places the leases that `place` places on the host `on`, and makes the disks they ask for (D217 K3): a
 /// call with no lease's disks ready, then, for as long as a lease this run has not tried waits for a disk,
 /// the making of those ([`lease_disks::Progress::make`]), with a call after each disk. **With no lease that waits for
@@ -958,9 +1021,21 @@ fn place_with_disks(
     log: &Log,
     place: Place,
 ) -> Placement {
+    // A new hold has the kept disks even when no lease names them. Never
+    // let a plain lease through if the return or its verification failed.
+    if on.tools.restore
+        && let Err(f) = restore_kept(ctx, env, on)
+    {
+        log.failed("place", &f);
+        return Placement {
+            placed: Err(f),
+            faults: Vec::new(),
+            not_refused: false,
+        };
+    }
     let place_now = |ready: &HashSet<String>| {
         let placed = driver_context(ctx, env).and_then(|d| {
-            place(&d, on.key, ready).map_err(|f| Failure {
+            place(&d, on.key, ready, on.tools.end).map_err(|f| Failure {
                 message: format!("agentspace: {}", f.message),
                 caller: agentspace_operator_api::CallerFailure::Same,
             })
@@ -1132,12 +1207,18 @@ fn refuse_gpu_held_for(ctx: &Context, env: Env<'_>, key: &HostKey, log: &Log) {
 }
 
 /// The placing of the plain leases that wait on a host another lease holds, whose GPU setup failed (D206
-/// N3): the EC2 driver's `place_plain_keyed`, logged as step 9 logs its own, and with the disks they ask for
+/// N3): the EC2 driver's `place_plain_after_end`, logged as step 9 logs its own, and with the disks they ask for
 /// made as there ([`place_with_disks`]). **`place_pending` MUST NOT
 /// be called here**: it judges by type, and so would place a GPU lease on a GPU that does not work. What
 /// comes of it changes nothing of the run, which its GPU's setup has failed.
 fn place_plain_for(ctx: &Context, env: Env<'_>, on: &lease_disks::On<'_>, log: &Log) {
-    place_with_disks(ctx, env, on, log, agentspace_driver_ec2::place_plain_keyed);
+    place_with_disks(
+        ctx,
+        env,
+        on,
+        log,
+        agentspace_driver_ec2::place_plain_after_end,
+    );
 }
 
 /// Names the host in the EC2 console when the placing step made a lease `ready` (D210 Y4). A failure is
@@ -1771,6 +1852,12 @@ pub(crate) fn run_keyed(
     // Each step's name in the log is its cause's word, but for the set-up's.
     let fail = |step: SetupCause, f: Failure| fail_step(&at, step.word(), step, f);
 
+    let hold = settle_previous_hold(ctx, env, &at, seams.clock)
+        .map_err(|f| fail(SetupCause::Deploy, f))?;
+    if let Some(warning) = hold.warning {
+        log.line("disk", "warning", Some(&warning));
+    }
+
     // The fingerprint, computed once, after step 2's lock and before step 4 (D162 Q3), and the
     // quick start's choice (D162 Q4, Q5). A quick start that succeeds ends the run here, and so does
     // one AWS has no host free for (D206 W7); any other that fails is logged and the run goes on in
@@ -1783,7 +1870,9 @@ pub(crate) fn run_keyed(
         check_host_scratch(&ssh, platform, &home, key, run)
     };
     let tools = lease_disks::Tools {
-        place: agentspace_driver_ec2::place_pending_with_disks_keyed,
+        end: hold.end,
+        restore: hold.restore,
+        place: agentspace_driver_ec2::place_pending_after_end,
         remote,
         clock: seams.clock,
         seam: platform,
@@ -2058,7 +2147,9 @@ pub fn set_up_and_finish(
     agentspace_run::note_ready_instance(id);
     set_host_up(ctx, &at, seams, platform, id, record.region(), sign)?;
     let tools = lease_disks::Tools {
-        place: agentspace_driver_ec2::place_pending_with_disks_keyed,
+        end: None,
+        restore: false,
+        place: agentspace_driver_ec2::place_pending_after_end,
         remote,
         clock: seams.clock,
         seam: platform,
