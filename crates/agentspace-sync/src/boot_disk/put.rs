@@ -108,10 +108,22 @@ pub(super) fn attached(host: &Host<'_>, m: &Machine, root: &Mapping) -> Check<Vo
 fn read_attachment(host: &Host<'_>, m: &Machine, root: &Mapping, tagged: bool) -> Check<Volume> {
     for attempt in 0..60 {
         // The caller uses this exact mapping for snapshot age and cleanup.
-        if attempt != 0 && inspect(host).map_err(|_| UNKNOWN)? != *m {
-            return Err(CHANGED);
-        }
+        let confirmed = if attempt == 0 {
+            true
+        } else {
+            let now = inspect(host).map_err(|_| UNKNOWN)?;
+            if now.launch != m.launch
+                || now.state != m.state
+                || now.root_name != m.root_name
+                || now.zone != m.zone
+                || now.root.as_ref().is_some_and(|r| r.id != root.id)
+            {
+                return Err(CHANGED);
+            }
+            now.root == m.root
+        };
         if let Some(disk) = restore::checked_volume(host, m, &root.id).map_err(|_| UNKNOWN)?
+            && confirmed
             && (!tagged || disk.machine.is_some())
             && restore::agrees(&disk, root)
         {

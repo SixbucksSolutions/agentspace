@@ -235,3 +235,75 @@ fn a_retry_with_only_the_volume_showing_the_attachment_never_attaches_twice() {
     assert_eq!(w.count("modify-instance-attribute"), 1);
     w.ready();
 }
+
+#[test]
+fn a_retry_finds_the_attachment_on_a_later_inventory_read() {
+    let w = World::linux();
+    w.detach();
+    w.lag(false);
+    w.interrupt.set(Some((w.changes.get() + 1, true)));
+    assert!(w.back().is_err());
+    w.interrupt.set(None);
+    w.back().unwrap();
+    assert_eq!(w.count("attach-volume"), 1);
+    w.ready();
+}
+
+#[test]
+fn even_a_single_foreign_candidate_prevents_attachment() {
+    let w = World::linux();
+    w.detach();
+    let mut wrong = w.volumes.borrow()[0].clone();
+    attach(&mut wrong, w.device, NOW, false);
+    wrong["Attachments"][0]["InstanceId"] = json!(OTHER);
+    w.lag.borrow_mut().by_id.delay(&[wrong], 1, None);
+    assert!(w.back().is_err());
+    assert_eq!(w.count("attach-volume"), 0);
+}
+
+#[test]
+fn cleanup_and_put_wait_for_the_volume_view() {
+    let mut w = World::linux();
+    w.away();
+    w.advance(10);
+    w.back().unwrap();
+    let mut stale = w.root().unwrap();
+    stale["Attachments"][0]["State"] = json!("attaching");
+    // The instance first reports an attached root, then briefly loses it.
+    w.lag
+        .borrow_mut()
+        .instance
+        .delay(&[w.root().unwrap()], 1, Some(vec![]));
+    w.lag.borrow_mut().by_id.delay(&[stale.clone()], 3, None);
+    assert!(matches!(w.put(true), Step::Nothing(_)));
+    w.relaunch();
+    w.lag.borrow_mut().by_id.delay(&[stale], 3, None);
+    assert!(crate::boot_disk::cleanup(&w.host(), w.now).unwrap());
+    w.ready();
+}
+
+#[test]
+fn a_stale_mapping_after_a_lost_detach_reply_cannot_prove_a_return() {
+    for first in [false, true] {
+        let mut w = World::linux();
+        w.save();
+        w.lag(first);
+        w.interrupt.set(Some((w.changes.get() + 2, true)));
+        assert!(matches!(w.put(true), Step::Held(_)));
+        assert!(w.root().is_none());
+        w.interrupt.set(None);
+        assert!(w.back().is_err());
+        w.advance(5);
+        assert_eq!(w.back().unwrap(), Back::Attached);
+        w.ready();
+    }
+}
+
+#[test]
+fn the_sixtieth_volume_answer_can_confirm_the_return() {
+    let w = World::linux();
+    w.detach();
+    w.lag.borrow_mut().delays = Some((4, 58));
+    w.back().unwrap();
+    w.ready();
+}

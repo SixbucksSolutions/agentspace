@@ -39,12 +39,22 @@ fn wait<T>(
 pub(super) fn back(host: &Host<'_>) -> Result<Back, Failure> {
     let machine = inspect(host)?;
     if let Some(root) = &machine.root {
-        if root.status == "attached"
-            && (root.delete_on_termination
-                || checked_volume(host, &machine, &root.id)?
-                    .is_some_and(|disk| disk.machine.is_none()))
-        {
-            return Ok(Back::WasThere);
+        if root.status == "attached" {
+            if machine.state != "stopped" && root.delete_on_termination {
+                return Ok(Back::WasThere);
+            }
+            // A stopped, tagged root can be a stale mapping after a lost
+            // detach reply. Reconfirm it through finish even if set.
+            if let Some(disk) = volume(host, &root.id)? {
+                if !same_target(&disk, &machine)
+                    || disk.machine.as_ref().is_some_and(|id| id != &machine.id)
+                {
+                    return Err(fail(CHANGED));
+                }
+                if disk.machine.is_none() && agrees(&disk, root) {
+                    return Ok(Back::WasThere);
+                }
+            }
         }
         // A cut between attachment and the attribute change leaves a root
         // mapping. Only a boot volume of ours may have its setting changed.
@@ -59,12 +69,7 @@ pub(super) fn back(host: &Host<'_>) -> Result<Back, Failure> {
     }
     let saved = current(host, &machine)?;
     let id = match candidate(host, &machine, &saved)? {
-        Some(disk)
-            if matches!(disk.attachments.as_slice(), [link]
-            if link.machine == machine.id && link.device == machine.root_name
-                && matches!(link.status.as_str(), "attaching" | "attached")) =>
-        {
-            // A cut can leave the volume view ahead of the root mapping.
+        Some(disk) if joining(&disk) => {
             finish(host, &machine, &disk.id, Some(saved.size))?;
             return Ok(Back::WasThere);
         }
@@ -74,21 +79,30 @@ pub(super) fn back(host: &Host<'_>) -> Result<Back, Failure> {
 
     // A fresh inventory binds even a lost or delayed CreateVolume answer
     // to the sole volume AWS shows for this generation. Never switch IDs.
-    wait("The boot volume did not become available.", || {
+    let in_progress = wait("The boot volume did not become available.", || {
         let Some(disk) = candidate(host, &machine, &saved)? else {
             return Ok(None);
         };
-        if disk.id != id || !disk.attachments.is_empty() {
+        if disk.id != id {
             return Err(fail(CHANGED));
         }
+        // A lost reply can become visible on any read, even after
+        // the first inventory showed an available source.
+        if joining(&disk) {
+            return Ok(Some(true));
+        }
         match disk.state.as_str() {
-            "creating" => Ok(None),
-            "available" => Ok(Some(())),
+            "creating" | "in-use" => Ok(None),
+            "available" if disk.attachments.is_empty() => Ok(Some(false)),
             _ => Err(fail("The boot volume is not available.")),
         }
     })?;
     if current(host, &machine)? != saved {
         return Err(fail(CHANGED));
+    }
+    if in_progress {
+        finish(host, &machine, &id, Some(saved.size))?;
+        return Ok(Back::WasThere);
     }
     attach(host, &machine, &id, saved.size)?;
     if id == saved.source {
@@ -115,6 +129,18 @@ fn belongs(disk: &Volume, machine: &Machine) -> bool {
         && disk.standard
 }
 
+fn joining(disk: &Volume) -> bool {
+    matches!(disk.attachments.as_slice(), [link] if matches!(link.status.as_str(), "attaching" | "attached"))
+}
+
+fn same_target(disk: &Volume, machine: &Machine) -> bool {
+    disk.attachments.len() <= 1
+        && disk
+            .attachments
+            .iter()
+            .all(|link| link.machine == machine.id && link.device == machine.root_name)
+}
+
 fn candidate(
     host: &Host<'_>,
     machine: &Machine,
@@ -136,7 +162,7 @@ fn candidate(
         (None, Some(copy)) if copies.next().is_none() && copy.snapshot == saved.id => copy,
         _ => return Err(fail(DOUBT)),
     };
-    if !belongs(&disk, machine) || disk.size != saved.size {
+    if !belongs(&disk, machine) || disk.size != saved.size || !same_target(&disk, machine) {
         return Err(fail(DOUBT));
     }
     Ok(Some(disk))
@@ -271,11 +297,7 @@ pub(super) fn checked_volume(
             .machine
             .as_ref()
             .is_some_and(|owner| owner != &machine.id)
-        || disk.attachments.len() > 1
-        || disk
-            .attachments
-            .iter()
-            .any(|link| link.machine != machine.id || link.device != machine.root_name)
+        || !same_target(&disk, machine)
     {
         return Err(fail(CHANGED));
     }

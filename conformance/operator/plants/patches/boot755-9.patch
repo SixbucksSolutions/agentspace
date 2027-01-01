@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-sync/src/boot_disk/restore.rs b/crates/agentspace-sync/src/boot_disk/restore.rs
 --- a/crates/agentspace-sync/src/boot_disk/restore.rs
 +++ b/crates/agentspace-sync/src/boot_disk/restore.rs
-@@ -317,4 +317,7 @@
+@@ -339,4 +339,7 @@
          return Err(fail(CHANGED));
      }
 +    if root.as_ref().is_some_and(|r| r.status == "attached" && !agrees(&disk, r)) {
