@@ -266,6 +266,13 @@ pub fn dry_lines(host: &Host<'_>, report: &Value, keep: &BTreeSet<String>) -> Ve
     } else {
         format!("{deleted} disks would be deleted.")
     });
+    if let (Some(state), Some(why)) = (report["state"].as_str(), report["why"].as_str()) {
+        match state {
+            "waiting" => lines.push(format!("Waiting: {why}")),
+            "held" => lines.push(format!("Held: {why}")),
+            _ => {}
+        }
+    }
     lines
 }
 

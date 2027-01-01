@@ -145,6 +145,9 @@ pub fn apply_hold(host: &Host<'_>, caller: Caller) -> Result<Outcome, Failure> {
         let why = result.report["why"]
             .as_str()
             .unwrap_or("The disk end is uncertain.");
+        if caller == Caller::DryRun {
+            return Err(held(&format!("Held: {why}")));
+        }
         if !run {
             return Err(held(why));
         }

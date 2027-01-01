@@ -8540,7 +8540,10 @@ only that value is accepted while it is gone. A later read MUST match the launch
 and MUST keep the old one until its replacement is complete. When the stop time is
 available the snapshot MUST also have started later. For a snapshot without the tag
 on an existing machine, that stop time is the only proof. The request MUST NOT set
-`agentspace-copy`. A later pass MUST see a completed snapshot of that volume and size,
+`agentspace-copy`. From v1.26 the same request MUST also set `Name` to the volume's
+name followed by ` (kept)`, as in `demo-maple-source (kept)`. Existing snapshots
+keep their tags. No decision MAY depend on `Name`.
+A later pass MUST see a completed snapshot of that volume and size,
 made for this end after the host stopped, before removing an older generation or the
 source. A failed snapshot cannot replace either. An unkept disk loses its snapshots and
 volume. Detachment and deletion are separate steps. A pass returns while a save or
@@ -8552,7 +8555,9 @@ Each real pass with an end appends a line to `release.log` and atomically writes
 outcome. Later passes carry deleted entries forward for that same end only, after all
 decisions. A fresh observation at that name takes precedence. The file MUST NOT authorize a deletion. A dry run writes no file and changes
 nothing in AWS. It prints the host, platform, disk and GiB with `stays`, `would be kept`
-or `would be deleted`, then a count or `Nothing would be deleted.`
+or `would be deleted`, then a count or `Nothing would be deleted.` A waiting end
+MUST add `Waiting: <reason>` after the count and exit 0. A held end MUST instead
+give `Nothing was ended: Held: <reason>` and exit 1 (D266 U9, #0752).
 
 At the next lease, a volume still present takes precedence. Otherwise the return uses
 the latest complete generation in the host's current zone, at the saved size or the

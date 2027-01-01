@@ -43,11 +43,12 @@ fn save(
         .unwrap_or_default();
     let launch = machine.map_or("gone", |m| m.launch.as_str());
     let tags = format!(
-        "ResourceType=snapshot,Tags=[{{Key=agentspace-project,Value={}}},{{Key=agentspace-platform,Value={}}},{owner}{{Key=agentspace-kept-launch,Value={launch}}},{{Key=agentspace-kept,Value={name}}},{{Key=agentspace-kept-volume,Value={}}},{{Key=agentspace-kept-end,Value={}}}]",
+        "ResourceType=snapshot,Tags=[{{Key=agentspace-project,Value={}}},{{Key=agentspace-platform,Value={}}},{owner}{{Key=agentspace-kept-launch,Value={launch}}},{{Key=agentspace-kept,Value={name}}},{{Key=agentspace-kept-volume,Value={}}},{{Key=agentspace-kept-end,Value={}}},{{Key=Name,Value={}-{name} (kept)}}]",
         key.project,
         key.platform,
         volume.id,
-        format_time(due)
+        format_time(due),
+        key.host_name()
     );
     change(
         host,
