@@ -3,7 +3,7 @@ index d07dee2..f4ec173 100644
 --- a/crates/agentspace-sync/src/syncing.rs
 +++ b/crates/agentspace-sync/src/syncing.rs
 @@ -128,8 +128,6 @@ pub fn sync_all(
-     let builds = Builds::default();
+     let builds = Invocation::Sync(&Builds::default());
      let mut failed = 0usize;
      for record in &hosts.hosts {
 -        // The programs of this host's part MUST NOT be given the last one's instance.

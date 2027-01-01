@@ -25,6 +25,7 @@ fn stack_answer(aws: &dyn Aws, region: &str, stack: &str) -> Result<Option<Value
         {
             return Ok(None);
         }
+        Err(e @ (AwsError::SignIn | AwsError::CannotRun(_))) => return Err(e.into()),
         _ => return Err(uncertain()),
     };
     let [row] = response["Stacks"]

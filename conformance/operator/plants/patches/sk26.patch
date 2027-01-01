@@ -7,6 +7,6 @@ diff --git a/crates/agentspace-operator/src/commands.rs b/crates/agentspace-oper
  pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {
 -    let _lock = take_run_lock(&parts.ctx.home, &host.key, "no disk was changed")?;
 +    let _ = take_run_lock(&parts.ctx.home, &host.key, "no disk was changed");
-     let id = instance_id(parts, host)?;
-     let instance = describe_instance(parts.aws, &host.region, &id, false)?;
-     // `grow` needs the root volume in every state: one that is missing fails it, as before #0278.
+     // Keep the lock through the ordinary disk gate and grow. No start is needed.
+     let state_dir = parts.reach.lease_state_dir(parts.ctx);
+     boot_return::ensure(parts.aws, &parts.ctx.home, &state_dir, &host.key)?;

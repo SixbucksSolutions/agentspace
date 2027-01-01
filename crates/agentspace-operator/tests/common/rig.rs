@@ -465,7 +465,11 @@ pub fn invocation_json(status: &str, stdout: &str) -> String {
 fn standin_exe() -> &'static Path {
     static EXE: OnceLock<PathBuf> = OnceLock::new();
     EXE.get_or_init(|| {
-        let src = include_str!("standin_src.rs");
+        let src = concat!(
+            include_str!("standin_src.rs"),
+            "\n",
+            include_str!("../../../agentspace-sync/tests/common/boot_lookup.rs")
+        );
         let tag = sha256_hex(src.as_bytes())[..16].to_string();
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("operator-standin");
         fs::create_dir_all(&dir).expect("the stand-in's build folder");

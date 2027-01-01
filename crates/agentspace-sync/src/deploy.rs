@@ -323,8 +323,9 @@ pub(crate) struct Deployed {
 ///
 /// **The existence check names the record's region** ([`Host::region`]). An update's later calls
 /// name it too; a creation's name the current region, read by [`creation_regions`] right after the
-/// existence check and before step 1, the CA check and the image read (D183 R7). A run first
-/// checks for a leftover creation in the recorded region and clears it only if empty (D257 F11).
+/// existence check and before step 1, the CA check and the image read (D183 R7). A creation checks
+/// for boot snapshots in both regions (D268 J12). A run then clears a leftover creation in the
+/// recorded region only if empty (D257 F11).
 ///
 /// **`unshared` is given the line that says why a stack it creates makes its own role and group**, beside
 /// `say`: a provisioning run's log holds no progress line, and a run that the lease CLI starts prints to
@@ -363,22 +364,12 @@ pub(crate) fn host_stack_creating(
     // The existence check.
     let found = read_stack(aws, record.region(), &stack)?;
     let existing = match (found.as_ref(), watch) {
-        (Some(prior), Some(watch))
+        (Some(prior), Some(_))
             if matches!(
                 prior.status.as_str(),
                 "ROLLBACK_COMPLETE" | "REVIEW_IN_PROGRESS"
             ) =>
         {
-            check_leftover(aws, watch, record.region(), &stack, prior, false)?;
-            // A replacement under the same name is never ours.
-            if stack_status(aws, record.region(), &stack)?.is_some() {
-                return Err(left(
-                    watch,
-                    &stack,
-                    NotRemoved::Unsafe("A stack of that name was made since the last try.".into()),
-                )
-                .into());
-            }
             Existence::Create
         }
         (None, _) => Existence::Create,
@@ -406,7 +397,30 @@ pub(crate) fn host_stack_creating(
     // region, read with its network from regions.json (D183 R1 to R3, R7). An update reads no such
     // file.
     let regions = match existing {
-        Existence::Create => creation_regions(&places)?,
+        Existence::Create => {
+            // A creation can change regions. Check both before even removing an empty
+            // stack. The host lock covers every later attempt in the same region (J12).
+            check_boot_snapshots(aws, key, record.region(), watch)?;
+            let regions = creation_regions(&places)?;
+            if regions.current != record.region() {
+                check_boot_snapshots(aws, key, &regions.current, watch)?;
+            }
+            if let (Some(prior), Some(watch)) = (&found, watch) {
+                check_leftover(aws, watch, record.region(), &stack, prior, false)?;
+                // A replacement under the same name is never ours.
+                if stack_status(aws, record.region(), &stack)?.is_some() {
+                    return Err(left(
+                        watch,
+                        &stack,
+                        NotRemoved::Unsafe(
+                            "A stack of that name was made since the last try.".into(),
+                        ),
+                    )
+                    .into());
+                }
+            }
+            regions
+        }
         Existence::Update => Regions::default(),
     };
     let region = match existing {
@@ -518,6 +532,25 @@ pub(crate) fn host_stack_creating(
         machine,
     };
     make(ctx, key, attempt, say, aws, seams, watch)
+}
+
+/// A missing stack is no proof that the old host had nothing to keep. A snapshot
+/// or an uncertain inventory leaves a lease pending with the same cause as a failed return.
+fn check_boot_snapshots(
+    aws: &dyn Aws,
+    key: &HostKey,
+    region: &str,
+    watch: Option<&RunWatch<'_>>,
+) -> Result<(), Failure> {
+    let failure = match crate::boot_disk::has_snapshot(aws, key, region) {
+        Ok(false) => return Ok(()),
+        Ok(true) => step_failed("agentspace: The host has a boot snapshot. No new stack was made."),
+        Err(failure) => failure,
+    };
+    if let Some(watch) = watch {
+        watch.set_cause(SetupCause::BootDisk);
+    }
+    Err(failure)
 }
 
 /// A prior stack that cannot be cleared or reused. Read errors stay retryable. Evidence of

@@ -8,6 +8,7 @@ use agentspace_hosts::hosts_path;
 use agentspace_operator_api::AwsError;
 use serde_json::json;
 
+mod boot_return;
 mod named_hosts;
 mod status_all;
 mod unleased_log;
@@ -486,12 +487,12 @@ fn up_starts_a_stopped_host_when_its_provision_lock_is_free_and_holds_nothing() 
             format!("ec2 start-instances --instance-ids {ID}")
         ]
     );
-    // The try held nothing, and made neither the host's folder nor the lock's file.
+    // The return and the start gate both let go of the lock.
     assert!(swimcoach_lock_is_free(&rig));
 }
 
 #[test]
-fn up_makes_neither_the_lock_file_nor_the_host_folder() {
+fn up_makes_the_return_lock_and_releases_it() {
     let home = home_with_cache("up-no-lock-file");
     let rig = Rig::new(
         &home,
@@ -505,11 +506,8 @@ fn up_makes_neither_the_lock_file_nor_the_host_folder() {
     );
     assert!(!folder.exists());
     rig.run(&request(Command::Up)).unwrap();
-    assert!(!folder.exists(), "The try made the lock's file");
-    assert!(
-        !folder.parent().unwrap().exists(),
-        "The try made the host's folder"
-    );
+    assert!(folder.is_file());
+    assert!(swimcoach_lock_is_free(&rig));
 }
 
 #[test]
@@ -720,6 +718,9 @@ struct LogAws<'a> {
 
 impl Aws for LogAws<'_> {
     fn call(&self, call: &Call) -> Result<Value, AwsError> {
+        if let Some(reply) = crate::testing::boot_read(call) {
+            return reply;
+        }
         match call.operation {
             "describe-instances" => Ok(instance(self.state)),
             "wait" => {

@@ -537,6 +537,7 @@ fn boundary_cause(cause: SetupCause, at: i64) -> Cause {
         SetupCause::Unreadable => Cause::Unreadable,
         SetupCause::Log => Cause::Log,
         SetupCause::Record => Cause::Record,
+        SetupCause::BootDisk => Cause::BootDisk,
         SetupCause::Deploy => Cause::Deploy,
         SetupCause::StackRefused => Cause::StackRefused,
         SetupCause::StackStuck => Cause::StackStuck,
@@ -5075,13 +5076,14 @@ mod tests {
     }
 
     /// Every cause of a note, with the boundary's own beside it, written out.
-    const CAUSES: [(SetupCause, Cause); 14] = [
+    const CAUSES: [(SetupCause, Cause); 15] = [
         (SetupCause::Refused, Cause::Refused),
         (SetupCause::NotListed, Cause::NotListed),
         (SetupCause::NotApproved, Cause::NotApproved),
         (SetupCause::Unreadable, Cause::Unreadable),
         (SetupCause::Log, Cause::Log),
         (SetupCause::Record, Cause::Record),
+        (SetupCause::BootDisk, Cause::BootDisk),
         (SetupCause::Deploy, Cause::Deploy),
         (SetupCause::StackRefused, Cause::StackRefused),
         (SetupCause::StackStuck, Cause::StackStuck),

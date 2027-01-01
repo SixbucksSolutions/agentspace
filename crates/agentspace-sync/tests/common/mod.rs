@@ -171,7 +171,11 @@ static STANDIN: OnceLock<PathBuf> = OnceLock::new();
 
 fn standin_exe() -> &'static Path {
     STANDIN.get_or_init(|| {
-        let src = include_str!("standin.rs.txt");
+        let src = concat!(
+            include_str!("standin.rs.txt"),
+            "\n",
+            include_str!("boot_lookup.rs")
+        );
         let dir = std::env::temp_dir().join(format!(
             "agentspace-sync-standin-{:016x}",
             fnv(src.as_bytes())

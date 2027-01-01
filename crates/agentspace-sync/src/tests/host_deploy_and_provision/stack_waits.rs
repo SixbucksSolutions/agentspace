@@ -211,6 +211,9 @@ impl<'a> Site<'a> {
 
 impl Aws for Site<'_> {
     fn call(&self, call: &Call) -> Reply {
+        if let Some(reply) = crate::tests::boot_read(call) {
+            return reply;
+        }
         assert_eq!(call.region, "us-east-2");
         let word = match call.operation {
             "deploy" => "deploy-alone",

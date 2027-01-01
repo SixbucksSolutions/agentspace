@@ -140,6 +140,9 @@ impl FakeAws {
 
 impl Aws for FakeAws {
     fn call(&self, call: &Call) -> Result<Value, AwsError> {
+        if let Some(reply) = boot_read(call) {
+            return reply;
+        }
         // The volume-only scripts keep their call numbers. The operator's
         // kept-disk tests script and count this additional inventory separately.
         if call.service == "ec2"
@@ -549,4 +552,15 @@ impl Reach for FakeReach {
     ) -> Result<(), Failure> {
         self.record(&format!("provision {project}"))
     }
+}
+
+#[path = "../../agentspace-sync/tests/common/boot_lookup.rs"]
+mod boot_lookup;
+
+pub(crate) fn boot_read(call: &Call<'_>) -> Option<Result<Value, AwsError>> {
+    boot_lookup::boot_lookup(call.service, call.operation, call.args).map(|answer| {
+        answer
+            .map(|s| serde_json::from_str(&s).unwrap())
+            .map_err(AwsError::Failed)
+    })
 }

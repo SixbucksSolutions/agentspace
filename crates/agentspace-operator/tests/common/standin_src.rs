@@ -76,6 +76,22 @@ fn main() {
             leaked = true;
         }
     }
+    // Boot lookups have their own count, outside each command's script.
+    if role == "aws" && !leaked && fd_state == 0 && stdin.is_empty() && args.len() >= 2 {
+        let words: Vec<_> = args[2..].iter().map(String::as_str).collect();
+        if let Some(reply) = boot_lookup(&args[0], &args[1], &words) {
+            bump(&dir.join("count-boot"));
+            match reply {
+                Ok(answer) => println!("{answer}"),
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(255);
+                }
+            }
+            return;
+        }
+    }
+
     // Existing disk cases script only the volumes. An empty kept inventory
     // has its own count, outside the sequence of the volume changes.
     if key == "ec2-describe-snapshots"

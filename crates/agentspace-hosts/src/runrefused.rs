@@ -51,6 +51,8 @@ pub enum SetupCause {
     Log,
     /// The host registry could not be changed, at the run's start or once the host was ready.
     Record,
+    /// The boot disk could not be brought back or the host still has a boot snapshot (D268 J11, J12).
+    BootDisk,
     /// The deploy step.
     Deploy,
     /// AWS refused the host's stack, or the role that makes stacks could not be taken (D215 R1).
@@ -141,13 +143,14 @@ fn is_disk(name: &str) -> bool {
 impl SetupCause {
     /// Every cause whose note is one fixed sentence, which is all but [`SetupCause::NoNetwork`],
     /// [`SetupCause::StartFailed`], [`SetupCause::DiskFull`], [`SetupCause::NoCapacity`] and [`SetupCause::Disks`], in the order a run can meet them, after `Refused`.
-    pub const ALL: [SetupCause; 14] = [
+    pub const ALL: [SetupCause; 15] = [
         SetupCause::Refused,
         SetupCause::NotListed,
         SetupCause::NotApproved,
         SetupCause::Unreadable,
         SetupCause::Log,
         SetupCause::Record,
+        SetupCause::BootDisk,
         SetupCause::Deploy,
         SetupCause::StackRefused,
         SetupCause::StackStuck,
@@ -167,6 +170,7 @@ impl SetupCause {
             SetupCause::Unreadable => "unreadable",
             SetupCause::Log => "log",
             SetupCause::Record => "record",
+            SetupCause::BootDisk => "boot-disk",
             SetupCause::Deploy => "deploy",
             SetupCause::StackRefused => "stack-refused",
             SetupCause::StackStuck => "stack-stuck",
@@ -342,7 +346,7 @@ mod tests {
     const T0: i64 = 1_795_075_954;
 
     /// Each cause's whole note as of [`T0`], written out, so that a changed word fails here.
-    const LINES: [(SetupCause, &str); 14] = [
+    const LINES: [(SetupCause, &str); 15] = [
         (
             SetupCause::Refused,
             "2026-11-19T08:12:34Z AWS refused a command that sets this host up.\n",
@@ -366,6 +370,10 @@ mod tests {
         (
             SetupCause::Record,
             "2026-11-19T08:12:34Z This host's setup failed: record.\n",
+        ),
+        (
+            SetupCause::BootDisk,
+            "2026-11-19T08:12:34Z This host's setup failed: boot-disk.\n",
         ),
         (
             SetupCause::Deploy,
@@ -854,6 +862,7 @@ mod tests {
             unstarted.clone(),
         ];
         let new = [
+            SetupCause::BootDisk,
             SetupCause::StackRefused,
             SetupCause::StackStuck,
             network.clone(),

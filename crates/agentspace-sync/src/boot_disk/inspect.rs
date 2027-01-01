@@ -72,7 +72,7 @@ fn text<'a>(row: &'a Value, key: &str) -> Option<&'a str> {
     row[key].as_str().filter(|s| !s.is_empty())
 }
 
-fn machine(answer: &Value, id: &str) -> Option<Machine> {
+pub(super) fn machine(answer: &Value, id: &str) -> Option<Machine> {
     let row = only(&only(&answer["Reservations"])?["Instances"])?;
     let name = text(row, "RootDeviceName")?;
     let launch = text(row, "LaunchTime")?;

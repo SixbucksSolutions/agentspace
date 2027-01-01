@@ -28,12 +28,13 @@ pub fn run_key(
     aws: &dyn Aws,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    // The host is looked up once, as the command starts, before any program starts.
+    // Check the host and platform before any program starts.
     let plan = plan_keyed(&Places::new(ctx), key)?;
     let platform = plan.platform()?;
     // The platform's rows are read before anything runs.
     platform.sync_plan()?;
     setup::row(platform)?;
+    let plan = crate::syncing::returned_plan(ctx, aws, key)?;
     let id = start_step(ctx, &plan, platform, aws, say, seams.clock)?;
     access(&plan.key, platform)?;
     let builds = Builds::default();

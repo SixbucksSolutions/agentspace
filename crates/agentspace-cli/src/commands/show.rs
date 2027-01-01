@@ -347,6 +347,7 @@ fn is_step(cause: &SetupCause) -> bool {
         | SetupCause::NoCapacity { .. } => false,
         SetupCause::Log
         | SetupCause::Record
+        | SetupCause::BootDisk
         | SetupCause::Deploy
         | SetupCause::Start
         | SetupCause::StartFailed { .. }
@@ -437,6 +438,7 @@ fn how(cause: &SetupCause) -> String {
         SetupCause::Unreadable => "could not read agentspace's host records or project list",
         SetupCause::Log => "failed at its log step",
         SetupCause::Record => "failed at its record step",
+        SetupCause::BootDisk => "could not bring back its boot disk (boot-disk)",
         SetupCause::Deploy => "failed at its deploy step",
         SetupCause::Start => "failed at its start step",
         SetupCause::Sync => "failed at its sync step",

@@ -50,14 +50,19 @@ pub fn refuse_while_a_run_holds_the_lock(
             }
             Ok(())
         }
-        Err(error) => Err(Failure {
-            message: format!(
-                "agentspace: Cannot take {}: {}.",
-                host_run_lock_path_keyed(home, key).display(),
-                error_text(&error)
-            ),
-            caller: CallerFailure::CouldNotReach,
-        }),
+        Err(error) => Err(cannot_take(home, key, &error)),
+    }
+}
+
+/// An unreadable lock is a refusal at both the return and the start gate.
+pub(crate) fn cannot_take(home: &Path, key: &HostKey, error: &HostsError) -> Failure {
+    Failure {
+        message: format!(
+            "agentspace: Cannot take {}: {}.",
+            host_run_lock_path_keyed(home, key).display(),
+            error_text(error)
+        ),
+        caller: CallerFailure::CouldNotReach,
     }
 }
 

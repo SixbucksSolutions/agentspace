@@ -17,5 +17,5 @@ diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/d
 +        });
 +    }
      let existing = match (found.as_ref(), watch) {
-         (Some(prior), Some(watch))
+         (Some(prior), Some(_))
              if matches!(

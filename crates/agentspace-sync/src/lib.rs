@@ -54,7 +54,8 @@
 //!   refuse before any AWS call while another holds it** (D67's change note; pin P34). A run's
 //!   deploy step takes nothing more.
 //! - **The library reads no environment variable but `PATH`, only to find `go`,
-//!   `AGENTSPACE_SSH_DIR`, only to find the ssh folder, and, in [`fn@provision`] alone,
+//!   `AGENTSPACE_SSH_DIR` to find the ssh folder, `AGENTSPACE_STATE_DIR` for a boot disk return,
+//!   and, in [`fn@provision`] alone,
 //!   `AGENTSPACE_STATE_DIR`, `AGENTSPACE_SSH_DIR` and `AGENTSPACE_PROXY_COMMAND` for its last
 //!   step's driver context, and `AGENTSPACE_SSH_CMD` and `AGENTSPACE_CURL_CMD`, which name the two
 //!   programs of its `tailscale` step, and `AGENTSPACE_SSH_CMD` and `AGENTSPACE_SCP_CMD`, which name a set-up's**, and takes every other path from the [`Context`]. It writes to stdout and stderr only through [`Say`] and the streams the spec
@@ -69,6 +70,7 @@
 
 mod archive;
 pub mod boot_disk;
+pub mod boot_return;
 mod bootstrap;
 mod capacity;
 mod console;
@@ -643,7 +645,7 @@ pub fn deploy_keyed_using(
     instance_type: Option<&str>,
     say: &dyn Say,
     aws: &dyn Aws,
-    remote: &dyn Remote,
+    _remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
     let platform = seam_for(&key.platform)?;
@@ -654,10 +656,23 @@ pub fn deploy_keyed_using(
     let home = deploy::full_home(ctx);
     let hosts = deploy::read_hosts(&home)?;
     registry::find_keyed(&hosts, key)?;
-    let _held = provision::take_person_lock_keyed(&home, key)?;
+    let held = provision::take_person_lock_keyed(&home, key)?;
+    // A stack change can restart the machine. Restore its boot disk first (D268 J10).
+    let state = provision::state_dir_for(ctx, &PROCESS_ENV)?;
+    boot_return::ensure(aws, &home, &state, key)?;
     // Steps 1 to 5, then step 6: sync, as if run with deploy's own -Quiet; its failure is deploy's.
     deploy::host_stack_keyed(ctx, ca_env, key, platform, instance_type, say, aws, seams)?;
-    sync_keyed_using(ctx, ca_env, key, say, aws, remote, seams)
+    let access = real_access(ctx, ca_env, seams);
+    let plan = syncing::plan_keyed(&Places::new(ctx), key)?;
+    syncing::run(
+        ctx,
+        &access,
+        &plan,
+        say,
+        aws,
+        seams,
+        &syncing::Invocation::Deploy(&held),
+    )
 }
 
 /// [`fn@bootstrap`] for the host `key` names (D91, D101): the steps of the platform's bootstrap
