@@ -3185,6 +3185,23 @@ class CheckRefusals(Repo):
             sorted([(PLAIN_FILES[1], ""), (PLAIN_FILES[2], ""), (CUT_FILE, "-Case g*")]),
         )
 
+    def test_box_parts_catch_a_new_case_starting_with_a_number(self):
+        table = "scripts/live/windows-fleet-parts.json"
+        with open(os.path.join(REPO, table), encoding="utf-8") as handle:
+            cuts = json.load(handle)["cut"]
+        for script in ("desktop", "setup"):
+            file = f"box/windows/tests/test-agentspace-{script}.ps1"
+            with open(os.path.join(REPO, file), encoding="utf-8") as handle:
+                files = {file: handle.read(), table: json.dumps({"cut": {file: cuts[file]}})}
+            sha = self.commit_files(files, message="The existing cases")
+            code, said = self.ec2("parts", "--at", sha, seconds=30)
+            self.assertEqual(code, 0, said)
+            files[file] += "\nTest-WtCase '2nd boot' { throw 'Unselected' }\n"
+            sha = self.commit_files(files, message="A case outside every part")
+            code, said = self.ec2("parts", "--at", sha, seconds=30)
+            self.assertEqual(code, 2, said)
+            self.assertIn("2nd boot", said)
+
     def test_refusal_a_parts_table_that_misses_a_case_or_picks_one_twice(self):
         wrong = {
             "Misses a case": (["a*", "b*", "g*"], "delta-four"),

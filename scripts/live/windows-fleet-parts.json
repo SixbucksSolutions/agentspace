@@ -220,13 +220,13 @@
       "flag": "-Part",
       "parts": ["[A-G]*", "[H-O]*", "[P-Z]*"],
       "whole": 47,
-      "names": "(?:Test-Wt(?:Setup)?Case \\(?|\\$(?:caseName|shimName|bashNames|sizeBashName) = )['\"]([A-Za-z]+)"
+      "names": "(?:Test-Wt(?:Setup)?Case \\(?|\\$(?:caseName|shimName|bashNames|sizeBashName) = )['\"]([^'\"]+)"
     },
     "box/windows/tests/test-agentspace-setup.ps1": {
       "flag": "-Part",
       "parts": ["[A-J]*", "[K-N]*", "[O-Z]*"],
       "whole": 90,
-      "names": "(?:Test-Wt(?:Setup)?Case \\(?|\\$(?:caseName|shimName|bashNames|sizeBashName) = )['\"]([A-Za-z]+)"
+      "names": "(?:Test-Wt(?:Setup)?Case \\(?|\\$(?:caseName|shimName|bashNames|sizeBashName) = )['\"]([^'\"]+)"
     },
     "conformance/keeper/test-keeper.ps1": {
       "flag": "-Part",
