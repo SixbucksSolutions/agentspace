@@ -5,7 +5,7 @@ diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.
          restart_once(on, &setup, note)?;
      }
  
--    until_working(on, &setup.look_command, &setup.parts, RECHECK_LIMIT)?.map_err(|bad| {
+-    until_working(on, &setup.look_command, &setup.parts, RECHECK_LIMIT, None)?.map_err(|bad| {
 +    Ok::<(), NotWorking>(()).map_err(|bad| {
          Stop::Failed(failed_at(
              on,

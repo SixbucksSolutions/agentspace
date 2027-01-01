@@ -376,7 +376,7 @@ pub(crate) fn set_up(
         restart_once(on, &setup, note)?;
     }
 
-    until_working(on, &setup.look_command, &setup.parts, RECHECK_LIMIT)?.map_err(|bad| {
+    until_working(on, &setup.look_command, &setup.parts, RECHECK_LIMIT, None)?.map_err(|bad| {
         Stop::Failed(failed_at(
             on,
             bad.part,
@@ -436,6 +436,7 @@ pub(crate) fn check_driver(on: &On<'_>) -> Result<(), Failure> {
         &driver.check_command,
         std::slice::from_ref(driver),
         DRIVER_LIMIT,
+        None,
     )?;
     checked.map_err(|bad| match &bad.last {
         Ok(said) => ended(on, bad.part, "check", said),
@@ -446,14 +447,14 @@ pub(crate) fn check_driver(on: &On<'_>) -> Result<(), Failure> {
 /// The check of the `viewer` part alone, after something else than the setup could have stopped it: the
 /// host's Tailscale (D208 S11). It is retried for [`RECHECK_LIMIT`], since Amazon DCV takes a moment to
 /// come back. It installs nothing and restarts nothing.
-pub(crate) fn check_viewer(on: &On<'_>) -> Result<(), Failure> {
+pub(crate) fn check_viewer(on: &On<'_>, env: crate::provision::Env<'_>) -> Result<(), Failure> {
     let setup = setup_of(on)?;
     let viewer = setup.parts.iter().find(|part| part.name == "viewer");
     // A setup with no part of that name has every part checked, so that none is passed over.
     let (command, parts) = viewer.map_or((&setup.look_command, &setup.parts[..]), |viewer| {
         (&viewer.check_command, std::slice::from_ref(viewer))
     });
-    until_working(on, command, parts, RECHECK_LIMIT)?.map_err(|bad| {
+    until_working(on, command, parts, RECHECK_LIMIT, Some(env))?.map_err(|bad| {
         failed_at(
             on,
             bad.part,
@@ -600,15 +601,22 @@ fn until_working(
     command: &str,
     parts: &[GpuPart],
     limit: Duration,
+    viewer_env: Option<crate::provision::Env<'_>>,
 ) -> Result<Result<(), NotWorking>, Failure> {
     // The viewer-broken conformance case uses a real clock. Only a debug build with a stand-in
     // AWS CLI and the case's explicit request stops after five failures. Driver and full setup
     // checks keep their usual waits. The fake-clock test exercises the full five minutes.
+    #[cfg(not(debug_assertions))]
+    let _ = viewer_env;
     #[cfg(debug_assertions)]
-    let mut test_passes_left = (matches!(parts, [part] if part.name == "viewer")
-        && std::env::var("AGENTSPACE_VIEWER_TEST_FIVE").as_deref() == Ok("1")
-        && std::env::var("AGENTSPACE_AWS_CMD").is_ok_and(|cmd| !cmd.trim().is_empty()))
-    .then_some(5);
+    let mut test_passes_left = viewer_env
+        .is_some_and(|env| {
+            matches!(parts, [part] if part.name == "viewer")
+                && env("AGENTSPACE_VIEWER_TEST_FIVE").is_some_and(|value| value == "1")
+                && env("AGENTSPACE_AWS_CMD")
+                    .is_some_and(|cmd| !cmd.to_string_lossy().trim().is_empty())
+        })
+        .then_some(5);
     let started = on.clock.now();
     loop {
         let tried = try_once(

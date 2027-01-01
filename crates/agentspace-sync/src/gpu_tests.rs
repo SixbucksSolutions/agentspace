@@ -1617,7 +1617,7 @@ fn a_platform_with_no_gpu_setup_fails_both_with_no_call() {
     assert!(set_up(&on, &note, &|| Ok(false), None, &|| Ok(())).is_err());
     assert_eq!(start_ahead(&on, &note, true), None);
     assert!(check_driver(&on).is_err());
-    assert!(check_viewer(&on).is_err());
+    assert!(check_viewer(&on, &|_| None).is_err());
     assert_eq!(host.with(|s| s.calls.len()), 0);
 }
 
@@ -1631,7 +1631,7 @@ fn the_viewer_check_asks_of_the_viewer_alone_and_passes_later() {
         Cmd::Check(2),
         &[Reply::Result("10", "Not yet."), Reply::Hang],
     );
-    assert_eq!(check_viewer(&host.on("l40s")), Ok(()));
+    assert_eq!(check_viewer(&host.on("l40s"), &|_| None), Ok(()));
     assert_eq!(host.count(Cmd::Check(2)), 3);
     assert_eq!(host.sends().len(), 3, "Nothing else is asked or installed");
 }
@@ -1639,7 +1639,7 @@ fn the_viewer_check_asks_of_the_viewer_alone_and_passes_later() {
 #[test]
 fn a_viewer_that_stays_broken_fails_at_five_minutes_and_says_after_what() {
     let host = Host::missing(2, "0");
-    let message = check_viewer(&host.on("l4")).unwrap_err().message;
+    let message = check_viewer(&host.on("l4"), &|_| None).unwrap_err().message;
     assert_eq!(
         message,
         format!(
@@ -1655,6 +1655,24 @@ fn a_viewer_that_stays_broken_fails_at_five_minutes_and_says_after_what() {
     assert_eq!(crate::gpu::RECHECK_LIMIT, secs(300));
     assert_eq!(checks.last().unwrap().at - checks[0].at, secs(300));
     assert_eq!(host.since(Cmd::Check(2)), secs(301));
+}
+
+#[test]
+fn a_short_viewer_check_needs_both_test_settings_and_a_debug_build() {
+    for (flag, stand_in) in [(true, true), (true, false), (false, true)] {
+        let host = Host::missing(2, "0");
+        let env = |key: &str| match key {
+            "AGENTSPACE_VIEWER_TEST_FIVE" if flag => Some("1".into()),
+            "AGENTSPACE_AWS_CMD" if stand_in => Some("stand-in".into()),
+            _ => None,
+        };
+        assert!(check_viewer(&host.on("l4"), &env).is_err());
+        if cfg!(debug_assertions) && flag && stand_in {
+            assert_eq!(host.count(Cmd::Check(2)), 5);
+        } else {
+            assert_eq!(host.since(Cmd::Check(2)), secs(301));
+        }
+    }
 }
 
 // ---- The ahead command (D244 B5; #0650) ---------------------------------------------------------
