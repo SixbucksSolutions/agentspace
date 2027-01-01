@@ -15,6 +15,7 @@ use super::{Back, Host, Step, bring_back, put_away, read};
 use crate::disks::ec2_stand_in::{INSTANCE, OTHER, PROJECT, REGION, SECOND, VOLUME, ZONE};
 
 mod ec2;
+mod lag;
 
 const DAY: i64 = 86_400;
 const NOW: i64 = 1_767_225_600;
@@ -41,6 +42,7 @@ pub(super) struct World {
     pub(super) generation: u64,
     pub(super) volumes: RefCell<Vec<Value>>,
     pub(super) snapshots: RefCell<Vec<Value>>,
+    lag: RefCell<lag::Lag>,
     next_id: Cell<u64>,
     pub(super) changes: Cell<usize>,
     pub(super) calls: RefCell<Vec<String>>,
@@ -114,6 +116,7 @@ impl World {
             generation: 0,
             volumes: RefCell::default(),
             snapshots: RefCell::default(),
+            lag: RefCell::default(),
             next_id: Cell::new(0),
             changes: Cell::new(0),
             calls: RefCell::default(),
@@ -141,6 +144,7 @@ impl World {
         self.now = NOW;
         self.advance(0);
         self.generation = 1;
+        *self.lag.get_mut() = lag::Lag::default();
         self.next_id.set(100);
         self.changes.set(0);
         self.interrupt.set(None);
@@ -193,6 +197,9 @@ impl World {
 
     pub(super) fn advance(&mut self, seconds: i64) {
         self.now += seconds;
+        if seconds >= 5 {
+            self.lag.get_mut().settle();
+        }
         let at = self.now;
         self.clock = Box::new(move |region| {
             assert_eq!(region, REGION);

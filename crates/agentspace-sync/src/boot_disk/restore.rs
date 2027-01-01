@@ -39,11 +39,22 @@ fn wait<T>(
 pub(super) fn back(host: &Host<'_>) -> Result<Back, Failure> {
     let machine = inspect(host)?;
     if let Some(root) = &machine.root {
-        if root.status == "attached"
-            && (root.delete_on_termination
-                || volume(host, &root.id)?.is_some_and(|disk| disk.machine.is_none()))
-        {
-            return Ok(Back::WasThere);
+        if root.status == "attached" {
+            if machine.state != "stopped" && root.delete_on_termination {
+                return Ok(Back::WasThere);
+            }
+            // A stopped, tagged root can be a stale mapping after a lost
+            // detach reply. Reconfirm it through finish even if set.
+            if let Some(disk) = volume(host, &root.id)? {
+                if !same_target(&disk, &machine)
+                    || disk.machine.as_ref().is_some_and(|id| id != &machine.id)
+                {
+                    return Err(fail(CHANGED));
+                }
+                if disk.machine.is_none() && agrees(&disk, root) {
+                    return Ok(Back::WasThere);
+                }
+            }
         }
         // A cut between attachment and the attribute change leaves a root
         // mapping. Only a boot volume of ours may have its setting changed.
@@ -58,27 +69,40 @@ pub(super) fn back(host: &Host<'_>) -> Result<Back, Failure> {
     }
     let saved = current(host, &machine)?;
     let id = match candidate(host, &machine, &saved)? {
+        Some(disk) if joining(&disk) => {
+            finish(host, &machine, &disk.id, Some(saved.size))?;
+            return Ok(Back::WasThere);
+        }
         Some(disk) => disk.id,
         None => create(host, &machine, &saved)?,
     };
 
     // A fresh inventory binds even a lost or delayed CreateVolume answer
     // to the sole volume AWS shows for this generation. Never switch IDs.
-    wait("The boot volume did not become available.", || {
+    let in_progress = wait("The boot volume did not become available.", || {
         let Some(disk) = candidate(host, &machine, &saved)? else {
             return Ok(None);
         };
-        if disk.id != id || !disk.attachments.is_empty() {
+        if disk.id != id {
             return Err(fail(CHANGED));
         }
+        // A lost reply can become visible on any read, even after
+        // the first inventory showed an available source.
+        if joining(&disk) {
+            return Ok(Some(true));
+        }
         match disk.state.as_str() {
-            "creating" => Ok(None),
-            "available" => Ok(Some(())),
+            "creating" | "in-use" => Ok(None),
+            "available" if disk.attachments.is_empty() => Ok(Some(false)),
             _ => Err(fail("The boot volume is not available.")),
         }
     })?;
     if current(host, &machine)? != saved {
         return Err(fail(CHANGED));
+    }
+    if in_progress {
+        finish(host, &machine, &id, Some(saved.size))?;
+        return Ok(Back::WasThere);
     }
     attach(host, &machine, &id, saved.size)?;
     if id == saved.source {
@@ -105,6 +129,18 @@ fn belongs(disk: &Volume, machine: &Machine) -> bool {
         && disk.standard
 }
 
+fn joining(disk: &Volume) -> bool {
+    matches!(disk.attachments.as_slice(), [link] if matches!(link.status.as_str(), "attaching" | "attached"))
+}
+
+fn same_target(disk: &Volume, machine: &Machine) -> bool {
+    disk.attachments.len() <= 1
+        && disk
+            .attachments
+            .iter()
+            .all(|link| link.machine == machine.id && link.device == machine.root_name)
+}
+
 fn candidate(
     host: &Host<'_>,
     machine: &Machine,
@@ -126,7 +162,7 @@ fn candidate(
         (None, Some(copy)) if copies.next().is_none() && copy.snapshot == saved.id => copy,
         _ => return Err(fail(DOUBT)),
     };
-    if !belongs(&disk, machine) || disk.size != saved.size {
+    if !belongs(&disk, machine) || disk.size != saved.size || !same_target(&disk, machine) {
         return Err(fail(DOUBT));
     }
     Ok(Some(disk))
@@ -217,16 +253,9 @@ pub(super) fn rate_refused(text: &str) -> bool {
 /// If the launch changed during detach, the only safe disk is the exact
 /// source identified immediately before that detach, never its snapshot.
 pub(super) fn rescue(host: &Host<'_>, machine: &Machine, source: &Volume) -> Result<(), Failure> {
-    let disk = volume(host, &source.id)?.ok_or_else(|| fail(CHANGED))?;
-    if !belongs(&disk, machine)
-        || disk.id != source.id
-        || disk.size != source.size
-        || !disk.attachments.is_empty()
-        || disk.state != "available"
-    {
-        return Err(fail(CHANGED));
-    }
-    attach(host, machine, &disk.id, disk.size)
+    // after_detach has just checked this volume against the pre-detach
+    // source and seen the empty root. attach rechecks the machine last.
+    attach(host, machine, &source.id, source.size)
 }
 
 fn attach(host: &Host<'_>, machine: &Machine, id: &str, size: i64) -> Result<(), Failure> {
@@ -252,52 +281,78 @@ fn attach(host: &Host<'_>, machine: &Machine, id: &str, size: i64) -> Result<(),
     finish(host, machine, id, Some(size))
 }
 
-/// Wait for the same attachment, not just any mapping at the root name.
-fn attached(host: &Host<'_>, machine: &Machine, id: &str) -> Result<Option<Mapping>, Failure> {
+/// Either EC2 view can lead. A missing row or a transitional state is
+/// inconclusive. A different owner or attachment target is a conflict.
+pub(super) fn checked_volume(
+    host: &Host<'_>,
+    machine: &Machine,
+    id: &str,
+) -> Result<Option<Volume>, Failure> {
+    let Some(disk) = volume(host, id)? else {
+        return Ok(None);
+    };
+    if !disk.standard
+        || disk.zone != machine.zone
+        || disk
+            .machine
+            .as_ref()
+            .is_some_and(|owner| owner != &machine.id)
+        || !same_target(&disk, machine)
+    {
+        return Err(fail(CHANGED));
+    }
+    Ok(Some(disk))
+}
+
+pub(super) fn agrees(disk: &Volume, root: &Mapping) -> bool {
+    disk.id == root.id
+        && disk.state == "in-use"
+        && root.status == "attached"
+        && matches!(disk.attachments.as_slice(), [link] if link.status == "attached")
+}
+
+fn mapping(host: &Host<'_>, machine: &Machine, id: &str) -> Result<Option<Mapping>, Failure> {
     let now = inspect(host)?;
     if now.state != "stopped"
         || now.id != machine.id
         || now.launch != machine.launch
         || now.root_name != machine.root_name
         || now.zone != machine.zone
+        || now.root.as_ref().is_some_and(|root| root.id != id)
     {
         return Err(fail(CHANGED));
     }
-    match now.root {
-        None => Ok(None),
-        Some(root) if root.id != id => Err(fail(CHANGED)),
-        Some(root) if root.status == "attached" => Ok(Some(root)),
-        Some(root) if root.status == "attaching" => Ok(None),
-        Some(_) => Err(fail(CHANGED)),
+    Ok(now.root)
+}
+
+fn attached(
+    host: &Host<'_>,
+    machine: &Machine,
+    id: &str,
+    size: Option<i64>,
+) -> Result<Option<Mapping>, Failure> {
+    let root = mapping(host, machine, id)?;
+    let Some(disk) = checked_volume(host, machine, id)? else {
+        return Ok(None);
+    };
+    if size.is_some_and(|expected| disk.size != expected) {
+        return Err(fail(CHANGED));
     }
+    Ok(root.filter(|root| disk.machine.is_some() && agrees(&disk, root)))
 }
 
 fn finish(host: &Host<'_>, machine: &Machine, id: &str, size: Option<i64>) -> Result<(), Failure> {
     let root = wait("The boot volume did not finish attaching.", || {
-        attached(host, machine, id)
+        let Some(root) = attached(host, machine, id, size)? else {
+            return Ok(None);
+        };
+        // The attribute write addresses a device, so verify its mapping last.
+        Ok(mapping(host, machine, id)?.filter(|seen| seen == &root))
     })?;
-    let disk = volume(host, id)?.ok_or_else(|| fail(CHANGED))?;
-    let [link] = disk.attachments.as_slice() else {
-        return Err(fail(CHANGED));
-    };
-    if !belongs(&disk, machine)
-        || disk.id != id
-        || size.is_some_and(|expected| disk.size != expected)
-        || disk.state != "in-use"
-        || link.machine != machine.id
-        || link.device != machine.root_name
-        || link.status != "attached"
-        || link.attached != root.attached
-    {
-        return Err(fail(CHANGED));
-    }
     if root.delete_on_termination {
         return Ok(());
     }
     let change = json!([{"DeviceName":machine.root_name, "Ebs":{"DeleteOnTermination":true}}]);
-    if attached(host, machine, id)?.as_ref() != Some(&root) {
-        return Err(fail(CHANGED));
-    }
     host.aws
         .call(&Call {
             region: host.region,
@@ -313,7 +368,9 @@ fn finish(host: &Host<'_>, machine: &Machine, id: &str, size: Option<i64>) -> Re
         })
         .map_err(|_| fail(SETTING))?;
     wait(SETTING, || {
-        let seen = attached(host, machine, id)?.ok_or_else(|| fail(CHANGED))?;
+        let Some(seen) = attached(host, machine, id, size)? else {
+            return Ok(None);
+        };
         if seen.attached != root.attached {
             return Err(fail(CHANGED));
         }

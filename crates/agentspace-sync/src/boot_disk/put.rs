@@ -102,24 +102,36 @@ fn same(host: &Host<'_>, machine: &Machine) -> Check<()> {
 }
 
 pub(super) fn attached(host: &Host<'_>, m: &Machine, root: &Mapping) -> Check<Volume> {
-    let disk = volume(host, &root.id)
-        .map_err(|_| UNKNOWN)?
-        .ok_or(UNKNOWN)?;
-    let [link] = disk.attachments.as_slice() else {
-        return Err(UNKNOWN);
-    };
-    if !disk.standard
-        || disk.zone != m.zone
-        || disk.state != "in-use"
-        || disk.machine.as_ref().is_some_and(|id| id != &m.id)
-        || link.machine != m.id
-        || link.device != m.root_name
-        || link.status != "attached"
-        || link.attached != root.attached
-    {
-        return Err(UNKNOWN);
+    read_attachment(host, m, root, false)
+}
+
+fn read_attachment(host: &Host<'_>, m: &Machine, root: &Mapping, tagged: bool) -> Check<Volume> {
+    for attempt in 0..60 {
+        // The caller uses this exact mapping for snapshot age and cleanup.
+        let confirmed = if attempt == 0 {
+            true
+        } else {
+            let now = inspect(host).map_err(|_| UNKNOWN)?;
+            if now.launch != m.launch
+                || now.state != m.state
+                || now.root_name != m.root_name
+                || now.zone != m.zone
+                || now.root.as_ref().is_some_and(|r| r.id != root.id)
+            {
+                return Err(CHANGED);
+            }
+            now.root == m.root
+        };
+        if let Some(disk) = restore::checked_volume(host, m, &root.id).map_err(|_| UNKNOWN)?
+            && confirmed
+            && (!tagged || disk.machine.is_some())
+            && restore::agrees(&disk, root)
+        {
+            return Ok(disk);
+        }
+        restore::pause();
     }
-    Ok(disk)
+    Err(UNKNOWN)
 }
 
 fn save(host: &Host<'_>, m: &Machine, disk: &Volume) -> Check<()> {
@@ -131,7 +143,19 @@ fn save(host: &Host<'_>, m: &Machine, disk: &Volume) -> Check<()> {
         "create-snapshot",
         &["--volume-id", &disk.id, "--tag-specifications", &spec],
     )
-    .map_err(|_| SNAP)
+    .map_err(|_| SNAP)?;
+    // A second pass must see this save before it can request another.
+    for _ in 0..60 {
+        if let Some(saved) = selected(&inventory(host).map_err(|_| SNAP)?, m)? {
+            return if saved.source == disk.id && saved.size == disk.size {
+                Ok(())
+            } else {
+                Err(SNAP)
+            };
+        }
+        restore::pause();
+    }
+    Err(SNAP)
 }
 
 fn advance(host: &Host<'_>, m: &Machine, dry: bool) -> Check<(Step, i64)> {
@@ -162,8 +186,10 @@ fn advance(host: &Host<'_>, m: &Machine, dry: bool) -> Check<(Step, i64)> {
     // A return can be interrupted before the start. No new pair then
     // exists. Reusing a snapshot taken before reattachment risks a write
     // made on another machine during a repair.
-    if disk.snapshot == saved.id || (saved.source == disk.id && saved.started.0 <= root.attached.0)
-    {
+    // EC2 reports the attachment time separately in each view. A save
+    // must postdate both even if those timestamps never become equal.
+    let attached_at = root.attached.max(disk.attachments[0].attached);
+    if disk.snapshot == saved.id || (saved.source == disk.id && saved.started.0 <= attached_at.0) {
         return Ok((
             Step::Nothing("The disk came back without a start since."),
             0,
@@ -208,10 +234,25 @@ fn detach(
         )
         .map_err(|_| UNKNOWN)?;
     }
-    let fresh = attached(host, m, m.root.as_ref().ok_or(UNKNOWN)?)?;
-    if fresh.machine.as_ref() != Some(&m.id)
-        || fresh.size != saved.size
-        || inventory(host).map_err(|_| SNAP)?.as_slice() != std::slice::from_ref(saved)
+    // A successful delete can still be visible. Only the old rows
+    // just deleted may linger beside the same completed snapshot.
+    for _ in 0..60 {
+        let remaining = inventory(host).map_err(|_| SNAP)?;
+        if remaining.as_slice() == std::slice::from_ref(saved) {
+            return detach_verified(host, m, disk, saved);
+        }
+        if !remaining.contains(saved) || remaining.iter().any(|s| !all.contains(s)) {
+            return Err(SNAP);
+        }
+        restore::pause();
+    }
+    Err(SNAP)
+}
+
+fn detach_verified(host: &Host<'_>, m: &Machine, disk: &Volume, saved: &Snapshot) -> Check<()> {
+    let fresh = read_attachment(host, m, m.root.as_ref().ok_or(UNKNOWN)?, true)?;
+    if fresh.size != saved.size
+        || fresh.attachments[0].attached.0 >= saved.started.0
         || !children(host, &saved.id).map_err(|_| UNKNOWN)?.is_empty()
     {
         return Err(SNAP);
@@ -239,19 +280,22 @@ fn after_detach(host: &Host<'_>, m: &Machine, disk: &Volume) -> Check<()> {
         if now.state != "stopped" || now.root_name != m.root_name || now.zone != m.zone {
             return Err(CHANGED);
         }
-        if now.root.is_none() {
+        if now.root.as_ref().is_some_and(|r| r.id != disk.id) {
+            return Err(CHANGED);
+        }
+        let source = restore::checked_volume(host, m, &disk.id).map_err(|_| UNKNOWN)?;
+        if now.root.is_none()
+            && let Some(source) = source
+            && source.state == "available"
+            && source.attachments.is_empty()
+            && source.machine.is_some()
+            && source.size == disk.size
+        {
             if now.launch == m.launch {
                 return Ok(());
             }
-            let source = volume(host, &disk.id)
-                .map_err(|_| UNKNOWN)?
-                .ok_or(UNKNOWN)?;
-            if source.state == "available" {
-                restore::rescue(host, &now, disk)
-                    .map_err(|_| "The changed boot disk needs reattachment.")?;
-                return Err(CHANGED);
-            }
-        } else if now.root.as_ref().is_some_and(|r| r.id != disk.id) {
+            restore::rescue(host, &now, &source)
+                .map_err(|_| "The changed boot disk needs reattachment.")?;
             return Err(CHANGED);
         }
         restore::pause();
@@ -330,6 +374,25 @@ fn remove(
         }
         same(host, m)?;
         change(host, "delete-volume", &["--volume-id", &disk.id]).map_err(|_| UNKNOWN)?;
+        // Once deletion has started the source cannot be attached. It
+        // can stay visible in that state for over half an hour (D262 S19).
+        for _ in 0..60 {
+            let Some(seen) = restore::checked_volume(host, m, &disk.id).map_err(|_| UNKNOWN)?
+            else {
+                return Ok((away, saved.size));
+            };
+            if !seen.attachments.is_empty()
+                || seen.size != disk.size
+                || seen.machine != disk.machine
+            {
+                return Err(CHANGED);
+            }
+            if matches!(seen.state.as_str(), "deleting" | "deleted") {
+                return Ok((away, saved.size));
+            }
+            restore::pause();
+        }
+        return Err(CHANGED);
     }
     Ok((away, saved.size))
 }

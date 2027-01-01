@@ -1,7 +1,7 @@
 //! A reproducible search over real decisions and simulated EC2. A lost
 //! reply applies the write and then fails every call until the next pass.
-//! It models a late answer, not an arbitrarily stale inventory across
-//! multiple reads. Separate tests exercise the file and the day boundary.
+//! Within each operation the two views lag independently. Five simulated
+//! seconds between passes drain all delayed replies, even after a cut.
 
 use super::{Back, put, restore, tests::World};
 
@@ -44,6 +44,7 @@ fn batch(first: u64) {
     for seed in first..first + 12_500 {
         let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
         w.reset();
+        w.lag(seed % 2 == 0);
         for step in 0..12 {
             w.advance(5);
             let bits = next(&mut state);
@@ -77,6 +78,7 @@ fn batch(first: u64) {
             }
             check(&w, seed, step);
         }
+        w.advance(5);
         // Every final state produced by these actions permits a lease.
         assert!(restore::back(&w.host()).is_ok(), "No return at seed {seed}");
         check(&w, seed, 12);
