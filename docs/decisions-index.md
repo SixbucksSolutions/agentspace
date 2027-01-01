@@ -349,6 +349,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D261] G9, G10 **Holds.** From v1.24 a project copies a data disk by a snapshot it asks for, and a new disk takes it by `from=`; never the boot disk, none in S3. **Before you** touch a copy.
 - [D265] H1 to H4 **Holds.** From v1.25 a data disk ends at the last end of its host's hold unless a release named it; silence ends none before `expires_at`; each lease carries its terms. **Before you** delete a disk or end a lease.
 - [D265] H5 to H7 **Holds.** A disk goes only when lease file, two clocks, machine, names and tags all agree; a wrong name to keep is refused, and nothing else is asked. **Before you** add a way to delete.
+- [D267] B2 **Holds.** Unused space is not paid for while a host is off; a running host may have plenty. **Before you** choose how or where something is stored.
 - [D265] H8 to H13, H22, H23 **Holds.** A kept disk is a snapshot while its host is off, back at its old size at the next lease; one command, `disk -End`, does it all. **Before you** change how a disk is kept.
 - [D266] U1, U6, U7, U12 to U16 **Holds.** A hold's rows; a snapshot proved by the launch time; EC2's clock for any end by the clock; a clock that steps back ends no disk. **Before you** end or save a disk.
 
@@ -616,7 +617,8 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D236] J3, J4 **Holds.** #0626 starts from the bill, and a saving that makes checks end later needs Terry's word with both numbers. **Before you** save on tests.
 - [D242] Q3, Q4 **Holds.** No managed database, load balancer, container fleet or web console; each release `blocks` the next. **Before you** propose a feature.
 - [D242] Q2 **Changed by [D243], [D246], [D252].** The order of releases after v1.18, by value, and why each is where it is. **Before you** reorder releases.
-- [D246] T5 **Holds.** v1.20 is #0641; v1.21 to v1.32: #0658, #0640, #0615, #0643, #0614, #0338, #0626, #0645, #0337, #0642, #0622, #0659. **Before you** number one.
+- [D246] T5 **Changed by [D267].** v1.20 is #0641; v1.21 to v1.25: #0658, #0640, #0615, #0643, #0614. **Before you** number one.
+- [D267] B1, B3, B4 **Holds.** v1.26 is #0754, boot disks on a diet; v1.27 to v1.33: #0338, #0626, #0645, #0337, #0642, #0622, #0659. **Before you** number one.
 - [D261] G10, G16 **Holds.** A project's folder in S3 is #0338's, and sign-ins that a new host gets by itself are in no release until a maker offers one. **Before you** plan either.
 
 ## The projects on agentspace
@@ -1011,3 +1013,4 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 [D264]: decisions.md#d264---fast-scratch-becomes---ephemeral-local-nvme-in-v125
 [D265]: decisions.md#d265-v125s-design-a-data-disk-ends-with-its-last-lease-unless-its-project-keeps-it-and-a-kept-one-is-a-snapshot-while-the-host-is-off
 [D266]: decisions.md#d266-v125s-layout-seven-stories-at-once-then-four-and-the-live-check-before-the-last-merge
+[D267]: decisions.md#d267-v126-is-boot-disks-on-a-diet-and-the-releases-after-it-move-up-one

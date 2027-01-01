@@ -13294,3 +13294,12 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's wo
 - **U20, the NVMe disk on Windows test hosts is settled: no** ([the record](runs/v1.25-t01.md#what-the-faster-checks-gave-d263)).
 - **U21, a comparison of times reads each from the file itself.** A listing on Windows can hold a folder's older time, which read as a loss that was none.
 - **U22, H12's question 5 was not measured:** the other answers had settled the design.
+
+## D267: v1.26 is boot disks on a diet, and the releases after it move up one
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2027-01-01,** on the first snapshots of v1.25: "let's make putting boot disks on a diet as the new 1.26 release, pushing others up a number (1.26+ -> 1.27+)".
+
+- **B1, #0754 is v1.26:** a host that is off costs what is on its disks, and nothing for unused space, its boot disk too. Its card has the goal, what MUST hold, three candidates and what has to be measured first. None is chosen.
+- **B2, the rule behind it is Terry's** (the same morning): "I don't mind projects having a bunch of free space when running. I _really_ don't want to pay for unused space when machines are off". A design that leaves a stopped host's storage billed at its full size MUST say so, and a project SHOULD NOT be talked into a smaller disk for its free space alone.
+- **B3, the numbers:** #0338 is v1.27, #0626 v1.28, #0645 v1.29, #0337 v1.30, #0642 v1.31, #0622 v1.32 and #0659 v1.33, each blocking the next as before, and #0614 blocks #0754, which blocks #0338. Every text of before this decision names them one lower. #0659 still does not wait its turn (D246 T4).
+- **B4, two cards that v1.25's first day found are folded into #0754,** since both are about the same disks: #0752, a dry run that says nothing of a wait or a doubt, and #0753, a kept disk's snapshot with no name in the EC2 console.
