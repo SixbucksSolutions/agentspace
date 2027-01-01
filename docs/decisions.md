@@ -13446,3 +13446,11 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2027-01-01:** "do me 
 - **R1, #0762 is v1.27, and its name is all there is of it.** Its scope is Terry's to say when it is picked up. It MUST NOT be designed, guessed at or laid out before he has, and a card that looks as if it belonged there is brought to him and not folded in.
 - **R2, the numbers:** #0338 is v1.28, #0626 v1.29, #0645 v1.30, #0337 v1.31, #0642 v1.32, #0622 v1.33 and #0659 v1.34. #0754, v1.26, blocks #0762, which blocks #0338, and the others block each other as before. Every text of before this decision names them one lower. #0659 is linked too (R3), and D246 T4, that it starts as soon as EC2 has an image, stands until Terry says otherwise.
 - **R3, each release MUST be blocked by the one before it, on the board** (Terry, the same morning: "make sure all releases take a blocked by relationship on the release before them"). Whoever adds, moves or renumbers a release checks the whole chain. That morning one link was missing, #0622 to #0659, and it was added.
+
+## D271: v1.35 is AMD's next machines, as soon as us-east-2 has them
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2027-01-01:** "add a 1.35 release to start using [cmr]9a instances when us-east-2 gets them GA", then "oh and their d variants for fast ephemeral storage".
+
+- **#763 is v1.35:** the plain `amd64` sizes, on Linux and on Windows, go from `c8a`, `m8a` and `r8a` to `c9a`, `m9a` and `r9a`. It is D127's rule of the latest generation, which binds again once AWS has them.
+- **Their `d` variants, with a fast disk of the machine's own, are for `--ephemeral-local-nvme` on `amd64`,** in place of Intel's types of today (D257 F1), where a whole real build shows that it gains. The plain sizes need not wait for them.
+- **It MUST NOT start before they are generally available in us-east-2.** #0659 blocks it on the board (D270 R3). Whether it goes ahead of its turn once they are there is asked of Terry then.
