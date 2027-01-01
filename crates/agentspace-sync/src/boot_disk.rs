@@ -75,12 +75,27 @@ fn log(host: &Host<'_>, state: &str, gib: i64) {
     );
 }
 
-/// Returns once the root is present and any attachment by us is verified.
-/// Invalidate the stopped observation even if the attempt fails (J5).
-pub fn bring_back(host: &Host<'_>) -> Result<Back, Failure> {
+/// Only a completely attached root needs no further work. An interrupted
+/// attachment still needs the engine's attribute check (J13).
+pub(crate) fn ready_root(answer: &Value, id: &str) -> bool {
+    inspect::machine(answer, id).is_some_and(|m| {
+        !matches!(m.state.as_str(), "shutting-down" | "terminated")
+            && m.root
+                .is_some_and(|r| r.status == "attached" && r.delete_on_termination)
+    })
+}
+
+pub(crate) fn begin_return(host: &Host<'_>) -> Result<(), Failure> {
     if !host.key.is_valid() || !note::save(host, None, "returning") {
         return Err(fail("The boot disk observation could not be reset."));
     }
+    Ok(())
+}
+
+/// Returns once the root is present and any attachment by us is verified.
+/// Invalidate the stopped observation even if the attempt fails (J5).
+pub fn bring_back(host: &Host<'_>) -> Result<Back, Failure> {
+    begin_return(host)?;
     let back = restore::back(host)?;
     if back != Back::WasThere {
         let gib = match back {
@@ -93,10 +108,15 @@ pub fn bring_back(host: &Host<'_>) -> Result<Back, Failure> {
         };
         log(host, "back", gib);
     }
+    finish_return(host)?;
+    Ok(back)
+}
+
+pub(crate) fn finish_return(host: &Host<'_>) -> Result<(), Failure> {
     if !note::save(host, None, "back") {
         return Err(fail("The boot disk return could not be recorded."));
     }
-    Ok(back)
+    Ok(())
 }
 
 pub fn read(host: &Host<'_>) -> State {

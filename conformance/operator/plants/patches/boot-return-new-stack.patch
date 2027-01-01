@@ -1,0 +1,11 @@
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -545,7 +545,7 @@
+     let aws = &crate::boot_return::Lookup(aws);
+     let failure = match crate::boot_disk::has_snapshot(aws, key, region) {
+         Ok(false) => return Ok(()),
+-        Ok(true) => step_failed("agentspace: The host has a boot snapshot. No new stack was made."),
++        Ok(true) => return Ok(()),
+         Err(failure) => failure,
+     };
+     if let Some(watch) = watch {

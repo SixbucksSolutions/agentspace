@@ -1,0 +1,11 @@
+--- a/crates/agentspace-box/src/wait.rs
++++ b/crates/agentspace-box/src/wait.rs
+@@ -269,7 +269,7 @@
+     if matches!(state, "stopped" | "stopping") {
+         let machine = &answer["Reservations"][0]["Instances"][0];
+         let host = alias.strip_prefix("agentspace-host.").unwrap_or(alias);
+-        BootVolume::of(machine).check_start(host)?;
++        let _ = BootVolume::of(machine).check_start(host);
+     }
+     match state {
+         "running" | "pending" => {}

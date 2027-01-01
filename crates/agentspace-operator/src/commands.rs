@@ -21,6 +21,7 @@ use agentspace_operator_api::{
     Aws, AwsError, Call, CallerFailure, Context, Failure, HostPlatform, Output, Remote,
     SIGN_IN_MESSAGE, Say,
 };
+use agentspace_sync::boot_return;
 use agentspace_sync::disk_gate::may_change_disks;
 use serde_json::Value;
 
@@ -727,6 +728,19 @@ pub fn up(parts: &Parts, host: &HostRef, alias: Option<&str>) -> Result<(), Fail
 fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<String, Failure> {
     agentspace_run::forget_ready_instance();
     let seam = parts.reach.seam(&host.key.platform).ok_or_else(not_built)?;
+    // D268 J10. A nested connection uses its parent's return. A held lock
+    // still allows a running host through the normal gate (D138 O1).
+    if !parts.ctx.nested {
+        // As in the shared start step, a failed platform row precedes any AWS call.
+        seam.patch_check_command()?;
+        let home = &parts.ctx.home;
+        if let Some(_lock) = agentspace_hosts::try_run_lock_keyed(home, &host.key)
+            .map_err(|error| crate::provision_gate::cannot_take(home, &host.key, &error))?
+        {
+            let state = parts.reach.lease_state_dir(parts.ctx);
+            boot_return::ensure(parts.aws, home, &state, &host.key)?;
+        }
+    }
     // Step 1a (operator.md, up; D138, O1; #0342): the host's `provision.lock` is tried, without
     // waiting, before a stopped host is started. The try is here, in `up`'s own start, and never in
     // the shared step below, which a provisioning run's own start also runs, under its lock.
@@ -1160,6 +1174,9 @@ fn grow_remote_command(parts: &Parts, host: &HostRef) -> Result<String, Failure>
 /// its machine starts** (D252 A8), as `disk` does. A host that is stopped is grown all the same.
 pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {
     let _lock = take_run_lock(&parts.ctx.home, &host.key, "no disk was changed")?;
+    // Keep the lock through the ordinary disk gate and grow. No start is needed.
+    let state_dir = parts.reach.lease_state_dir(parts.ctx);
+    boot_return::ensure(parts.aws, &parts.ctx.home, &state_dir, &host.key)?;
     let id = instance_id(parts, host)?;
     let instance = describe_instance(parts.aws, &host.region, &id, false)?;
     // `grow` needs the root volume in every state: one that is missing fails it, as before #0278.

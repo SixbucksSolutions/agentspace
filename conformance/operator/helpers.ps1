@@ -172,3 +172,37 @@ function Get-ArgumentCodePoint {
   if ($r.TimedOut -or -not (Test-Path -LiteralPath $probeOut)) { return $null }
   return (Get-Content -LiteralPath $probeOut -Raw).Trim()
 }
+
+# Stand-ins for the command and provision cases keep the boot reads in a
+# separate log. Their scripts describe ordinary hosts with an attached root,
+# or a new host with neither a machine nor a snapshot. The changing inventory
+# and the order of recovery are exercised by commands/tests/boot_return.rs.
+$script:BootLookups = @'
+if ($kind -ceq 'aws') {
+  $one = $a -ccontains '--no-paginate'
+  $snapshots = $one -and $a[1] -ceq 'describe-snapshots' -and ($a -clike 'Name=tag:agentspace-boot,Values=*')
+  if ($snapshots -or ($one -and $a[1] -cin 'describe-instances', 'describe-stacks')) {
+    [IO.File]::AppendAllText((Join-Path $dir 'boot-reads.log'), ($a[1] + "`n"))
+    if ($snapshots) { [Console]::WriteLine('{"Snapshots":[]}'); exit 0 }
+    if ($a[1] -ceq 'describe-stacks') {
+      $stack = $a[[array]::IndexOf($a, '--stack-name') + 1]
+      [Console]::Error.WriteLine("Stack with id $stack does not exist")
+      exit 255
+    }
+    $id = $a[[array]::IndexOf($a, '--instance-ids') + 1]
+    $ebs = @{ VolumeId = ('vol-' + ('0' * 17)); Status = 'attached'; AttachTime = '2026-11-01T00:00:00Z'; DeleteOnTermination = $true }
+    $machine = @{
+      InstanceId = $id; State = @{ Name = 'stopped' }; Placement = @{ AvailabilityZone = 'us-east-2a' }
+      LaunchTime = '2026-11-01T00:00:00Z'; RootDeviceType = 'ebs'; RootDeviceName = '/dev/sda1'
+      BlockDeviceMappings = @(@{ DeviceName = '/dev/sda1'; Ebs = $ebs })
+    }
+    $answer = @{ Reservations = @(@{ Instances = @($machine) }) }
+    [Console]::WriteLine((ConvertTo-Json -Depth 10 -Compress -InputObject $answer))
+    exit 0
+  }
+}
+'@
+
+# The batch stand-ins ask for their instance by ID. The echo runs once
+# --instance-ids is the first argument left, so the second is the ID.
+$script:BootInstance = 'echo {"Reservations":[{"Instances":[{"InstanceId":"%~2","InstanceType":"m9g.xlarge","State":{"Name":"STATE"},"LaunchTime":"2020-01-01T00:00:00+00:00","Placement":{"AvailabilityZone":"us-east-2a"},"RootDeviceType":"ebs","RootDeviceName":"/dev/sda1","BlockDeviceMappings":[{"DeviceName":"/dev/sda1","Ebs":{"VolumeId":"vol-1234567890abcdef0","Status":"attached","DeleteOnTermination":true,"AttachTime":"2020-01-01T00:00:00Z"}}]}]}]}'

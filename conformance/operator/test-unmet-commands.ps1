@@ -86,6 +86,9 @@ exit 0
 # (<service>-<operation>): standard output, standard error and an exit code. It never reads its stdin.
 $awsStandInScript = @'
 $dir = $PSScriptRoot
+$kind = 'aws'
+$a = @($args | ForEach-Object { [string]$_ })
+'@ + "`n" + $script:BootLookups + "`n" + @'
 $line = ConvertTo-Json -Compress -InputObject @{ t = [string][DateTime]::UtcNow.Ticks; a = @($args) }
 [IO.File]::AppendAllText((Join-Path $dir 'aws-args.log'), ($line + "`n"))
 $k = [string]$args[0] + '-' + [string]$args[1]

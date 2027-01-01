@@ -5,7 +5,8 @@
 //!
 //! - **The steps MUST run in operator.md's order**: the record found (and the project list read
 //!   only for a project with no record), the log opened, the run lock taken without waiting, the
-//!   start recorded, the previous hold settled, then deploy, start and wait, the host's set-up, the GPU's setup on a host that
+//!   start recorded, the boot disk brought back (D268 J10), the previous hold settled, then deploy,
+//!   start and wait, the host's set-up, the GPU's setup on a host that
 //!   has one ([`crate::gpu`]; D206 N3), the record made
 //!   `ready`, `place_pending` with the disks its leases ask for, and the sign-in line. The first failure
 //!   among steps 4 to 7 ends the run.
@@ -52,7 +53,8 @@
 //!   [`mod@crate::machine_look`]). A machine that does not start then leaves the run's note at once, while the
 //!   deploy is still under way. **A step 4 that goes on with a stack is as any other**, for the record too.
 //! - **A run that fails leaves the host's `run-refused` note, with its cause** (D195 R4; from v1.14 for
-//!   every cause, D197 W1): `refused` for a step that ended on a command AWS refused, `no-capacity`
+//!   every cause, D197 W1): `boot-disk` for a failed return or a boot snapshot that bars a new stack,
+//!   `refused` for a step that ended on a command AWS refused, `no-capacity`
 //!   for a deploy or a start AWS has no host free for (D206 W7), `stack-refused` for a refused deploy
 //!   (D215 R1), `no-network` for a creation refused because its region has no network ([`before_the_deploy`];
 //!   D252 A4), and otherwise the step's own word. **A failed `setup` leaves `bootstrap` when its step
@@ -494,16 +496,15 @@ pub(crate) fn read_before_run(
 /// the region again under the run lock, since the first look preceded it.
 fn settle_previous_hold(
     ctx: &Context,
-    env: Env<'_>,
+    state_dir: &Path,
     at: &Failing<'_>,
     clock: &dyn agentspace_box::Clock,
 ) -> Result<disks_end::Outcome, Failure> {
     let record = host_after_deploy(at.home, at.key)?;
-    let state_dir = state_dir_for(ctx, env)?;
     let host = disks_end::Host {
         key: at.key,
         home: at.home,
-        state_dir: &state_dir,
+        state_dir,
         stack: &record.stack,
         region: record.region(),
         aws: at.aws,
@@ -1875,7 +1876,16 @@ pub(crate) fn run_keyed(
     // Each step's name in the log is its cause's word, but for the set-up's.
     let fail = |step: SetupCause, f: Failure| fail_step(&at, step.word(), step, f);
 
-    let mut hold = settle_previous_hold(ctx, env, &at, seams.clock)
+    // The previous hold can need a working machine. Even rollback and a quick
+    // start wait for its boot disk under this same run lock (D268 J10).
+    let state_dir = state_dir_for(ctx, env).map_err(|f| fail(SetupCause::Deploy, f))?;
+    let back = crate::boot_return::ensure_for_run(aws, &home, &state_dir, key)
+        .map_err(|f| fail(SetupCause::BootDisk, f))?;
+    if back != crate::boot_disk::Back::WasThere {
+        log.line("boot-disk", "done", None);
+    }
+
+    let mut hold = settle_previous_hold(ctx, &state_dir, &at, seams.clock)
         .map_err(|f| fail(SetupCause::Deploy, f))?;
     if let Some(warning) = hold.warning {
         // A held plan did not prove that each named disk exists (W5).

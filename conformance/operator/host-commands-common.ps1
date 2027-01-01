@@ -56,6 +56,8 @@ function Get-VolumeOf([string]$InstanceId) { 'vol-' + $InstanceId.Substring(2) }
 $script:AwsStandInScript = @'
 $dir = $PSScriptRoot
 $a = @($args | ForEach-Object { [string]$_ })
+$kind = 'aws'
+'@ + "`n" + $script:BootLookups + "`n" + @'
 $k = $a[0] + ' ' + $a[1]
 $up = $env:USERPROFILE
 $entry = [ordered]@{ t = [string][DateTime]::UtcNow.Ticks; a = $a }

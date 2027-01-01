@@ -7,6 +7,8 @@
 
 #[path = "common/cli.rs"]
 mod cli;
+#[path = "common/standin.rs"]
+mod standin;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -17,7 +19,7 @@ use cli::Home;
 fn standin(dir: &Path) -> PathBuf {
     let exe = dir.join(format!("aws{}", std::env::consts::EXE_SUFFIX));
     let source = dir.join("standin.rs");
-    std::fs::write(&source, include_str!("common/standin_src.rs")).expect("its source");
+    std::fs::write(&source, standin::SOURCE).expect("its source");
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let built = Command::new(rustc)
         .args(["--edition", "2024", "--crate-name", "standin"])

@@ -206,6 +206,8 @@ pub enum SetupCause {
     Log,
     /// The host records could not be changed.
     Record,
+    /// The boot disk could not be brought back or the host still has a boot snapshot (D268 J11, J12).
+    BootDisk,
     /// The deploy step.
     Deploy,
     /// The driver's backend refused what the deploy step asked of it to make or change the host, or

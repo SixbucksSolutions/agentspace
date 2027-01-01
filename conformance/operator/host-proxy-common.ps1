@@ -107,7 +107,7 @@ function New-HpStandIns($H) {
     'shift',
     'goto describe',
     ':instance',
-    'echo {"Reservations":[{"Instances":[{"InstanceId":"%~2","InstanceType":"m9g.xlarge","State":{"Name":"running"},"LaunchTime":"2020-01-01T00:00:00+00:00"}]}]}',
+    $script:BootInstance.Replace('STATE', 'running'),
     'exit /b 0',
     ':stacks',
     'set "NAME="',

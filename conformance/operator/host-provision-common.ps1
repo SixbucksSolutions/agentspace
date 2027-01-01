@@ -94,6 +94,7 @@ $script:HpStandInScript = @'
 $dir = $PSScriptRoot
 $kind = [string]$args[0]
 $a = @($args | Select-Object -Skip 1 | ForEach-Object { [string]$_ })
+'@ + "`n" + $script:BootLookups + "`n" + @'
 $cfg = Get-Content -LiteralPath (Join-Path $dir 'scenario.json') -Raw | ConvertFrom-Json -AsHashtable
 $userHome = [string]$cfg['home']
 

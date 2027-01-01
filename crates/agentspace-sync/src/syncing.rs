@@ -10,7 +10,8 @@
 //! - **Every connection goes through the host's alias**: `agentspace-host.<host name>`, with that
 //!   host's push stamp, in the host's folder named by its host name (D91; pin P3 of v0.12-T03;
 //!   D128).
-//! - **The host is looked up once, as the command starts**, before any program starts: a registry
+//! - **The host is looked up as the command starts**, before any program starts, and again after a
+//!   boot disk return that can correct its instance ID (D268 J10). A registry
 //!   that cannot be read, or a host with no record, fails the command at once.
 //! - **`sync -All` acts on every record in file order, every platform's**, prints
 //!   `Host      <host name> (<stack>), <state>` to stderr before each one whatever `-Quiet` says,
@@ -24,7 +25,7 @@
 use std::io::Write;
 
 use agentspace_box::{Clock, start_and_wait_on};
-use agentspace_hosts::{Host, HostKey, HostState, Hosts};
+use agentspace_hosts::{Host, HostKey, HostState, Hosts, RunLock};
 use agentspace_operator_api::{
     Aws, CallerFailure, Context, Failure, HostPlatform, SIGN_IN_MESSAGE, Say,
 };
@@ -98,7 +99,8 @@ pub fn sync_target(
     seams: &Seams,
 ) -> Result<(), Failure> {
     let plan = plan(&Places::new(ctx), project)?;
-    run(ctx, access, &plan, say, aws, seams, &Builds::default())
+    let builds = Invocation::Sync(&Builds::default());
+    run(ctx, access, &plan, say, aws, seams, &builds)
 }
 
 /// `sync` for the host `key` (D91).
@@ -111,7 +113,8 @@ pub fn sync_key(
     seams: &Seams,
 ) -> Result<(), Failure> {
     let plan = plan_keyed(&Places::new(ctx), key)?;
-    run(ctx, access, &plan, say, aws, seams, &Builds::default())
+    let builds = Invocation::Sync(&Builds::default());
+    run(ctx, access, &plan, say, aws, seams, &builds)
 }
 
 /// `sync -All`.
@@ -125,7 +128,7 @@ pub fn sync_all(
     let places = Places::new(ctx);
     let hosts: Hosts = registry::read(places.home())?;
     let total = hosts.hosts.len();
-    let builds = Builds::default();
+    let builds = Invocation::Sync(&Builds::default());
     let mut failed = 0usize;
     for record in &hosts.hosts {
         // The programs of this host's part MUST NOT be given the last one's instance.
@@ -171,15 +174,50 @@ pub fn sync_all(
     Ok(())
 }
 
+/// A deploy already returned the disk and still holds the lock. A standalone
+/// sync takes that lock only for the return. Its builds can span several hosts.
+pub(crate) enum Invocation<'a> {
+    Sync(&'a Builds),
+    Deploy(&'a RunLock),
+}
+
+/// D268 J10. The lock covers recovery and the fresh lookup, never the start.
+/// A stale cached ID may have been replaced from the stack during recovery.
+pub(crate) fn returned_plan(ctx: &Context, aws: &dyn Aws, key: &HostKey) -> Result<Plan, Failure> {
+    let places = Places::new(ctx);
+    let home = places.home();
+    let lock = agentspace_hosts::try_run_lock_keyed(home, key).map_err(|_| {
+        crate::step_failed("agentspace: The host's provisioning lock could not be taken.")
+    })?;
+    if lock.is_some() {
+        let state = crate::provision::state_dir_for(ctx, &crate::PROCESS_ENV)?;
+        crate::boot_return::ensure(aws, home, &state, key)?;
+    }
+    let plan = plan_keyed(&places, key)?;
+    if lock.is_none() {
+        // As for up, an existing connection needs no return. A mapped
+        // root may still be awaiting verification by the lock holder.
+        let region = plan.host.region();
+        let id = agentspace_box::instance_id(aws, region, &plan.cache, &plan.host.stack)?;
+        if agentspace_box::would_start(aws, region, &id)? {
+            return Err(crate::step_failed(&format!(
+                "agentspace: A provisioning run or resize for '{}' is under way; the host was not started.",
+                key.operator_host()
+            )));
+        }
+    }
+    Ok(plan)
+}
+
 /// One host's part of `sync`, with `plan`'s alias in every call.
-fn run(
+pub(crate) fn run(
     ctx: &Context,
     access: &Access<'_>,
     plan: &Plan,
     say: &dyn Say,
     aws: &dyn Aws,
     seams: &Seams,
-    builds: &Builds,
+    invocation: &Invocation<'_>,
 ) -> Result<(), Failure> {
     let platform = plan.platform()?;
     // The CA is checked before the host is touched. A missing, half-made, mismatched or loosened CA
@@ -189,6 +227,14 @@ fn run(
     // before any AWS call, ssh or scp.
     platform.sync_plan()?;
     setup::row(platform)?;
+    let returned;
+    let (plan, builds) = match invocation {
+        Invocation::Sync(builds) => {
+            returned = returned_plan(ctx, aws, &plan.key)?;
+            (&returned, *builds)
+        }
+        Invocation::Deploy(_held) => (plan, &Builds::default()),
+    };
     let id = start_step(ctx, plan, platform, aws, say, seams.clock)?;
     do_to(
         What::Sync,

@@ -266,6 +266,9 @@ impl Default for FakeAws {
 
 impl Aws for FakeAws {
     fn call(&self, call: &Call) -> Result<Value, AwsError> {
+        if let Some(reply) = boot_read(call) {
+            return reply;
+        }
         let output = match call.output {
             Output::Json => "json",
             Output::PassThrough => "pass",
@@ -1478,6 +1481,9 @@ mod host_deploy_and_provision {
 
     impl Aws for ScriptedAws {
         fn call(&self, call: &Call) -> Result<Value, AwsError> {
+            if let Some(reply) = crate::tests::boot_read(call) {
+                return reply;
+            }
             let answer = self.inner.call(call);
             match (call.service, call.operation) {
                 ("cloudformation", "describe-stacks") if call.args[1] == "agentspace-shared" => {
@@ -2108,6 +2114,9 @@ mod host_deploy_and_provision {
 
         impl Aws for Zoned {
             fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                if let Some(reply) = crate::tests::boot_read(call) {
+                    return reply;
+                }
                 self.regions.borrow_mut().push(format!(
                     "{} {} {}",
                     call.service, call.operation, call.region
@@ -2716,6 +2725,9 @@ mod host_deploy_and_provision {
 
             impl Aws for Cloud {
                 fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                    if let Some(reply) = crate::tests::boot_read(call) {
+                        return reply;
+                    }
                     // Every call is answered and recorded by the stand-ins below; a stack's own is
                     // then answered here.
                     let answer = self.zoned.call(call);
@@ -4917,6 +4929,9 @@ mod host_deploy_and_provision {
 
             impl Aws for GpuAws {
                 fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                    if let Some(reply) = crate::tests::boot_read(call) {
+                        return reply;
+                    }
                     self.regions.borrow_mut().push(call.region.to_string());
                     let answer = self.inner.call(call);
                     match (call.service, call.operation) {
@@ -6564,6 +6579,9 @@ mod host_deploy_and_provision {
             }
             impl Aws for Refusing {
                 fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                    if let Some(reply) = crate::tests::boot_read(call) {
+                        return reply;
+                    }
                     let answer = self.inner.call(call);
                     if self.in_result && call.operation == "get-command-invocation" {
                         return Ok(json!({"Status": "Failed", "StatusDetails": "AccessDenied"}));
@@ -7355,6 +7373,9 @@ mod host_deploy_and_provision {
 
         impl Aws for Cloud<'_> {
             fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                if let Some(reply) = crate::tests::boot_read(call) {
+                    return reply;
+                }
                 let own = (self.on)(call);
                 let answer = self.inner.call(call);
                 if let Some(own) = own {
@@ -8632,6 +8653,9 @@ mod host_deploy_and_provision {
 
         impl Aws for GpuAws {
             fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                if let Some(reply) = crate::tests::boot_read(call) {
+                    return reply;
+                }
                 let answer = self.inner.call(call);
                 match call.operation {
                     "send-command" => {
@@ -8915,6 +8939,9 @@ mod host_deploy_and_provision {
 
         impl Aws for DesktopAws {
             fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                if let Some(reply) = crate::tests::boot_read(call) {
+                    return reply;
+                }
                 let answer = self.inner.call(call);
                 if call.operation == "send-command" {
                     let gpu = call.args.contains(&crate::gpu::GPU_COMMENT);
@@ -9402,6 +9429,9 @@ mod host_deploy_and_provision {
 
         impl Aws for Hooked<'_> {
             fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                if let Some(reply) = crate::tests::boot_read(call) {
+                    return reply;
+                }
                 (self.hook)(call.operation);
                 self.inner.call(call)
             }
@@ -10200,6 +10230,9 @@ mod host_deploy_and_provision {
 
         impl Aws for Probe {
             fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                if let Some(reply) = crate::tests::boot_read(call) {
+                    return reply;
+                }
                 let hosts = std::fs::read_to_string(agentspace_hosts::hosts_path(&self.home)).ok();
                 let run_lock_free = agentspace_hosts::try_run_lock(&self.home, &self.project)
                     .is_ok_and(|l| l.is_some());
@@ -11335,6 +11368,9 @@ mod host_deploy_and_provision {
 
         impl Aws for Ec2<'_> {
             fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                if let Some(reply) = crate::tests::boot_read(call) {
+                    return reply;
+                }
                 match (call.service, call.operation) {
                     ("ec2", "wait") => {
                         self.at_wait.borrow_mut().push(logged(self.w).len());
@@ -11605,6 +11641,9 @@ mod ready_instance {
 
     impl Aws for Watched<'_> {
         fn call(&self, call: &Call) -> Result<Value, AwsError> {
+            if let Some(reply) = crate::tests::boot_read(call) {
+                return reply;
+            }
             self.seen.add(&format!("aws {}", call.operation));
             let answer = self.inner.call(call);
             if call.operation == "describe-instances"
@@ -11911,4 +11950,16 @@ mod ready_instance {
             assert_eq!(given(), if fails { "none" } else { "first" });
         }
     }
+}
+
+mod boot_lookup {
+    include!("../../agentspace-sync/tests/common/boot_lookup.rs");
+}
+
+pub(crate) fn boot_read(call: &Call<'_>) -> Option<Result<Value, AwsError>> {
+    boot_lookup::boot_lookup(call.service, call.operation, call.args).map(|answer| {
+        answer
+            .map(|s| serde_json::from_str(&s).unwrap())
+            .map_err(AwsError::Failed)
+    })
 }

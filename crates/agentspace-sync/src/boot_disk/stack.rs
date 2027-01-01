@@ -25,6 +25,7 @@ fn stack_answer(aws: &dyn Aws, region: &str, stack: &str) -> Result<Option<Value
         {
             return Ok(None);
         }
+        Err(e @ (AwsError::SignIn | AwsError::CannotRun(_))) => return Err(e.into()),
         _ => return Err(uncertain()),
     };
     let [row] = response["Stacks"]
@@ -98,6 +99,12 @@ pub fn instance_id(aws: &dyn Aws, region: &str, stack: &str) -> Result<Option<St
     if resources.next().is_some() || resource["ResourceType"] != "AWS::EC2::Instance" {
         return Err(uncertain());
     }
+    // A failed creation can leave the deleted machine in the stack's
+    // history, even with its old physical ID. It cannot take a disk. The
+    // deploy step still checks every resource and every boot snapshot.
+    if resource["ResourceStatus"] == "DELETE_COMPLETE" {
+        return Ok(None);
+    }
     instance(&resource["PhysicalResourceId"]).map(Some)
 }
 
@@ -144,6 +151,22 @@ mod tests {
                 _ => panic!("Unexpected stack call"),
             }
         }
+    }
+
+    #[test]
+    fn a_rolled_back_creation_does_not_restore_to_a_deleted_machine() {
+        let mut stack = Stack {
+            describe: Ok(
+                json!({"Stacks":[{"StackName":"test","StackStatus":"ROLLBACK_COMPLETE"}]}),
+            ),
+            resources: json!({"StackResourceSummaries":[{
+                "LogicalResourceId":"Instance","ResourceType":"AWS::EC2::Instance",
+                "ResourceStatus":"DELETE_COMPLETE","PhysicalResourceId":INSTANCE
+            }]}),
+        };
+        assert!(instance_id(&stack, REGION, "test").unwrap().is_none());
+        stack.resources["StackResourceSummaries"][0]["ResourceStatus"] = json!("DELETE_FAILED");
+        assert!(instance_id(&stack, REGION, "test").unwrap().as_deref() == Some(INSTANCE));
     }
 
     #[test]

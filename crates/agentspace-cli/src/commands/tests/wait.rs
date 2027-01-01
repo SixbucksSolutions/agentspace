@@ -1098,7 +1098,7 @@ fn a_failed_command_writes_its_error_document_alone_beside_a_refusal() {
 
 /// Every cause of a failed try but [`Cause::NoNetwork`] and [`Cause::DiskFull`] ([`causes`] has both), with the end of its line when the last try failed for it, and when a
 /// later one has begun since, each written out from lease-api.md's Output.
-const CAUSES: [(Cause, &str, &str); 14] = [
+const CAUSES: [(Cause, &str, &str); 15] = [
     (
         Cause::Refused,
         REFUSED,
@@ -1128,6 +1128,11 @@ const CAUSES: [(Cause, &str, &str); 14] = [
         Cause::Record,
         "the last try at setting it up failed at its record step. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.",
         "an earlier try at setting it up failed at its record step, and a new try has begun since. The lease stays pending.",
+    ),
+    (
+        Cause::BootDisk,
+        "the last try at setting it up could not bring back its boot disk (boot-disk). agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.",
+        "an earlier try at setting it up could not bring back its boot disk (boot-disk), and a new try has begun since. The lease stays pending.",
     ),
     (
         Cause::Deploy,

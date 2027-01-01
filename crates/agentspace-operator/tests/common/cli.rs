@@ -199,13 +199,9 @@ pub struct Run {
     pub written: Vec<String>,
 }
 
-/// What a `deploy` command line MAY leave in the throwaway home, and nothing else (architect,
-/// 2026-11-23, for v0.09-T03, pin P44): the host's `provision.lock` that `deploy` takes before its
-/// steps 1 to 3 (operator.md, deploy; P34), and the folders it is made in. A `grow` line MAY leave the
-/// same, since it takes that lock first too (D252 A8). The host is the one
-/// `-Host` names, lower-cased, and `swimcoach` when `-Host` is not given. No other
-/// command may leave any of them.
-pub fn run_lock_paths(args: &[String]) -> Vec<String> {
+/// The host lock of deploy and grow (P44, D252 A8), and the return's
+/// lock and observation only for a command that reached AWS (D268 J10).
+fn run_lock_paths(args: &[String], reached_aws: bool) -> Vec<String> {
     let mut command: Option<&str> = None;
     let mut host: Option<String> = None;
     let mut platform: Option<String> = None;
@@ -226,7 +222,15 @@ pub fn run_lock_paths(args: &[String]) -> Vec<String> {
             command = Some(word);
         }
     }
-    if !command.is_some_and(|c| ["deploy", "grow"].iter().any(|t| c.eq_ignore_ascii_case(t))) {
+    let returns = reached_aws
+        && command.is_some_and(|c| {
+            ["deploy", "grow", "up", "bootstrap", "sync"]
+                .iter()
+                .any(|t| c.eq_ignore_ascii_case(t))
+        });
+    if !returns
+        && !command.is_some_and(|c| ["deploy", "grow"].iter().any(|t| c.eq_ignore_ascii_case(t)))
+    {
         return Vec::new();
     }
     let mut project = host.unwrap_or_else(|| "swimcoach".to_string());
@@ -237,12 +241,16 @@ pub fn run_lock_paths(args: &[String]) -> Vec<String> {
         project = format!("{project}.{}", p.replace('/', "-"));
     }
     let hosts = "profile/.agentspace/hosts";
-    vec![
+    let mut paths = vec![
         "profile/.agentspace".to_string(),
         hosts.to_string(),
         format!("{hosts}/{project}"),
         format!("{hosts}/{project}/provision.lock"),
-    ]
+    ];
+    if returns {
+        paths.push(format!("{hosts}/{project}/boot-disk.json"));
+    }
+    paths
 }
 
 /// Every path under `dir`, as `/`-separated paths from `root`, folders before what they hold.
@@ -547,8 +555,10 @@ pub fn assert_failure_run(shown: &str, r: &Run, message: &str) {
     );
     assert_eq!(r.out(), "", "{shown}: stdout MUST be empty on a failure");
     assert_eq!(r.err(), format!("{message}\n"), "{shown}: stderr");
-    // A `deploy` or `grow` line MAY leave its host's provision.lock and the folders it is in (P44).
-    let allowed = run_lock_paths(&r.args);
+    let allowed = run_lock_paths(
+        &r.args,
+        message.starts_with("agentspace: AGENTSPACE_AWS_CMD names "),
+    );
     let beyond: Vec<&String> = r.written.iter().filter(|p| !allowed.contains(p)).collect();
     assert!(
         beyond.is_empty(),
@@ -625,15 +635,14 @@ pub fn assert_reaches_command<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], com
 /// `deploy`, `sync`, `bootstrap` or `provision` reaches agentspace-sync, and stops there in the
 /// throwaway home at the earliest step the home cannot meet, with that step's own message
 /// (docs/operator.md, deploy, sync, bootstrap, provision):
-/// - `deploy` at its existence check, the `describe-stacks` a host's deploy makes before step 1
-///   (D111), which the seam's AWS CLI, naming nothing, cannot make;
+/// - `deploy` at the boot disk lookup before its existence check;
 /// - `sync` at its step 1, the CA check's missing `ssh-keygen.exe`;
-/// - `bootstrap` at its step 1, the start-and-wait's first AWS call, which the seam's AWS CLI,
+/// - `bootstrap` at its boot disk lookup, which the seam's AWS CLI,
 ///   naming nothing, cannot make;
 /// - `provision -Host <project>`, a project with no record, at its step 1: the project is not in
 ///   the missing project list.
 ///
-/// Each is exit 1, the one line, nothing on stdout and nothing written in the home. `PATH` names an
+/// Each is exit 1 with one line, nothing on stdout and at most the return files. `PATH` names an
 /// empty folder ([`Home::command`]), so no run can find the real `go`, and none gets as far as the
 /// localswim checkout.
 pub fn assert_reaches_sync_crate<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], command: &str) {

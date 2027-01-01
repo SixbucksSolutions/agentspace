@@ -19,7 +19,7 @@
 //!   then asks its own `down -Unleased`. In this order that one finds the `provision.lock` free. In the
 //!   other it could find it still held by the look that had just seen the lease live, and then neither
 //!   would stop the host.
-//! - **After a run whose deploy step failed, the stack is asked first, and a host whose stack AWS is still
+//! - **After a run whose boot disk or deploy step failed, the stack is asked first, and a host whose stack AWS is still
 //!   changing MUST NOT be stopped** (D252 A6, A7): AWS would go on waiting for a machine that this stopped. Such a
 //!   host is left to the guard, and the next lease's run goes on with it. A stack that cannot be read stops nothing.
 //! - **The lease state lock MUST be released before any call to AWS**, and the `provision.lock` is
@@ -76,11 +76,12 @@ enum Asker {
 }
 
 /// Whether a run that failed for `cause` can have left AWS changing the host's stack: every cause that its
-/// deploy step has.
+/// deploy step has. A failed boot check can precede settlement of an earlier deploy.
 fn is_of_the_stack(cause: &SetupCause) -> bool {
     matches!(
         cause,
-        SetupCause::Deploy
+        SetupCause::BootDisk
+            | SetupCause::Deploy
             | SetupCause::StackRefused
             | SetupCause::StackStuck
             | SetupCause::StartFailed { .. }

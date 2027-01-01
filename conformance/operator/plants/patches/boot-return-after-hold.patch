@@ -1,0 +1,19 @@
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1879,14 +1879,14 @@
+     // The previous hold can need a working machine. Even rollback and a quick
+     // start wait for its boot disk under this same run lock (D268 J10).
+     let state_dir = state_dir_for(ctx, env).map_err(|f| fail(SetupCause::Deploy, f))?;
++    let mut hold = settle_previous_hold(ctx, &state_dir, &at, seams.clock)
++        .map_err(|f| fail(SetupCause::Deploy, f))?;
+     let back = crate::boot_return::ensure_for_run(aws, &home, &state_dir, key)
+         .map_err(|f| fail(SetupCause::BootDisk, f))?;
+     if back != crate::boot_disk::Back::WasThere {
+         log.line("boot-disk", "done", None);
+     }
+
+-    let mut hold = settle_previous_hold(ctx, &state_dir, &at, seams.clock)
+-        .map_err(|f| fail(SetupCause::Deploy, f))?;
+     if let Some(warning) = hold.warning {
+         // A held plan did not prove that each named disk exists (W5).
+         hold.keep.clear();

@@ -70,6 +70,24 @@ fn main() {
     let cfg = fs::read_to_string(exe.with_extension("cfg")).unwrap_or_default();
     let args: Vec<String> = std::env::args().skip(1).collect();
 
+    // Boot lookups have their own count, outside each command's script.
+    if stem == "aws" && args.len() >= 2 {
+        let words: Vec<_> = args[2..].iter().map(String::as_str).collect();
+        if let Some(reply) = boot_lookup(&args[0], &args[1], &words) {
+            let counter = exe.with_extension("boot");
+            let n = fs::read_to_string(&counter).ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or_default();
+            fs::write(counter, (n + 1).to_string()).unwrap();
+            match reply {
+                Ok(answer) => println!("{answer}"),
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(255);
+                }
+            }
+            return;
+        }
+    }
+
     let mut log = String::new();
     let mut rules: Vec<Vec<String>> = Vec::new();
     let mut confirm = String::new();

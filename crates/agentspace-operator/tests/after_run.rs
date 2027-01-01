@@ -551,7 +551,7 @@ fn a_missing_state_folder_is_not_made() {
     assert!(!rig.state_dir.exists(), "The state folder was made");
 }
 
-/// agentspace-sync's own run, which fails at its deploy step's first call: its lock is free once it has
+/// agentspace-sync's own run, which fails at its boot disk check: its lock is free once it has
 /// returned, so its host is stopped.
 #[test]
 fn the_real_runs_lock_is_free_when_it_has_returned() {
@@ -565,7 +565,7 @@ fn the_real_runs_lock_is_free_when_it_has_returned() {
     assert_eq!(last, STOPPED);
     let log = agentspace_hosts::host_log_path(&rig.home(), PROJECT);
     let log = std::fs::read_to_string(log).unwrap();
-    assert!(log.contains(" run begun\n") && log.contains(" deploy failed "));
+    assert!(log.contains(" run begun\n") && log.contains(" boot-disk failed "));
 }
 
 /// A clock at whose `at`-th wait whoever holds the host's `provision.lock` lets it go.
@@ -756,7 +756,7 @@ fn a_host_whose_stack_aws_still_changes_is_not_stopped_after_a_run_that_failed()
     ] {
         let mut rig = Rig::new(&[]);
         rig.stack = stack;
-        // agentspace-sync's own run, which leaves the note of a deploy step that failed.
+        // A failed boot check can precede settlement of an earlier deploy.
         let left = rig.provision(Run::Real);
         assert!(left.ended.is_err());
         let last = left.calls.last().unwrap();
@@ -780,6 +780,7 @@ fn every_cause_of_the_deploy_step_asks_the_stack_before_the_stop() {
         zones: vec![],
     };
     for (cause, asks) in [
+        (SetupCause::BootDisk, true),
         (SetupCause::Deploy, true),
         (SetupCause::StackRefused, true),
         (SetupCause::StackStuck, true),

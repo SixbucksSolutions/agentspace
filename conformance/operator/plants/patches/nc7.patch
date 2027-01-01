@@ -1,11 +1,14 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -356,6 +356,7 @@
-     // The existence check.
-     let found = read_stack(aws, record.region(), &stack)?;
-     let existing = match (found.as_ref(), watch) {
-+        (Some(prior), Some(_)) if prior.status == "REVIEW_IN_PROGRESS" => Existence::Create,
-         (Some(prior), Some(watch))
-             if matches!(
-                 prior.status.as_str(),
+@@ -405,7 +405,9 @@
+             if regions.current != record.region() {
+                 check_boot_snapshots(aws, key, &regions.current, watch)?;
+             }
+-            if let (Some(prior), Some(watch)) = (&found, watch) {
++            if let (Some(prior), Some(watch)) = (&found, watch)
++                && prior.status != "REVIEW_IN_PROGRESS"
++            {
+                 check_leftover(aws, watch, record.region(), &stack, prior, false)?;
+                 // A replacement under the same name is never ours.
+                 if stack_status(aws, record.region(), &stack)?.is_some() {
