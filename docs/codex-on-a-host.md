@@ -34,8 +34,9 @@ token, `gh` needs a hand sign-in once on each host. With a token, a session SHOU
 
 **A new Linux host starts signed out.** The project's keeper SHOULD ask Terry to sign in under a
 live lease on each host that runs Codex, even a second one on the same platform. A test host
-that runs no Codex needs none. The sign-in survives a stop, start and new lease. A replacement
-after retirement needs a new sign-in.
+that runs no Codex needs none. The sign-in survives a stop, start and new lease, even when the
+[boot disk returns from a snapshot](using-agentspace.md#the-contract). A replacement after
+retirement needs a new sign-in.
 
 **An agent MUST NOT run `codex login` or `codex logout`.** It MAY check `codex login status`
 and SHOULD ask Terry if it reads `Not logged in`. The sign-in file `~/.codex/auth.json` is a

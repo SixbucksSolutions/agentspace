@@ -865,7 +865,7 @@ caller why the lease stays `pending`. It changes nothing. The code's boundary ha
 - **`unsure`**: what decides it is missing or could not be read. The CLI goes on, says nothing of it, and keeps
   what an earlier poll of the same wait found.
 
-**The cause is one of nineteen** (`SetupCause` in the code's boundary; eleven until v1.15, thirteen until v1.16, fifteen until v1.20, eighteen until v1.25). The CLI's words for each are
+**The cause is one of twenty** (`SetupCause` in the code's boundary; eleven until v1.15, thirteen until v1.16, fifteen until v1.20, eighteen until v1.25, nineteen until v1.26). The CLI's words for each are
 [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending)'s:
 
 | Cause | The try |
@@ -877,6 +877,7 @@ caller why the lease stays `pending`. It changes nothing. The code's boundary ha
 | `stack_refused` (from v1.16; #0542, D215 R1) | Ended because the backend refused what the deploy step asked of it to make or change the host, or because the right to ask it could not be had |
 | `stack_stuck` (from v1.20; #0679, D252 A7) | Ended because what the backend keeps of the host is stuck there, and the try could not free it |
 | `start_failed` (from v1.20; #0679, D252 A6) | Asked the backend to start the host's machine, which did not come up. It carries the backend's code for why, and no more of its words |
+| `boot_disk` (from v1.26, #0759, D268 J10 to J12) | Could not bring back the host's boot disk or rule out an existing boot snapshot before creating a stack. The lease stays `pending`. The next try checks again. This cause carries no extra fields and does not end a wait. |
 | `disk_full` (from v1.25, #0744, D265 H24) | Found the boot disk full. It carries the whole MiB free for the login user |
 | `no_network` (from v1.20; #0679, D252 A4) | Was to make a new host, and the region the backend makes new hosts in has no network. It carries that region |
 | `no_capacity` (from v1.15; #0558, D206 W7) | Found that the backend has no host of the type free. It carries that type and the zones that had none, in the order they were tried, and no zones when none is known |
@@ -2033,6 +2034,11 @@ machine known to be stopped, stopping or starting gives `pending`. For the same 
 driver updates a present type from EC2 before using the table below. A change of GPU
 family MUST invalidate the fingerprint and full run time so the new GPU gets its setup. It MUST leave a missing
 type alone while a run or retirement can be changing the host.
+
+**A stopped host can have its boot disk in a snapshot** (v1.26, D268). The record can still
+say `ready`. The driver MUST leave the return to the [provisioning run](operator.md#a-boot-disk-that-is-away)
+under the host's lock. It MUST NOT place a lease on the strength of the record alone.
+The run's `boot-disk` note maps to [`boot_disk`](#check_setup).
 
 **From v0.09, place decides a supported request for a project whose record is `ready` by four
 things** (D66, D67, and D71's pins), **and from v1.15, for a lease that asks for a GPU alone, by a

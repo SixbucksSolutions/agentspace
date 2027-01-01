@@ -120,7 +120,7 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
   [the set-up over two connections](#the-set-up-over-two-connections), [`sync`](#sync), [`bootstrap`](#bootstrap), [`provision`](#provision), [`ca`](#ca),
   [`down`](#down), [`status`](#status), [`grow`](#grow), [`guard`](#guard), [`retire`](#retire),
   [`github-token`](#github-token), [`region`](#region), [`network`](#network),
-  [`shared`](#shared), [`disk`](#disk), [`boot-disk`](#boot-disk),
+  [`shared`](#shared), [`disk`](#disk), [`boot-disk`](#boot-disk) ([A boot disk that is away](#a-boot-disk-that-is-away)),
   [`desktop`](#desktop), [`tailscale-client`](#tailscale-client), [`aws-roles`](#aws-roles)
 - [Starting a host and waiting for it](#starting-a-host-and-waiting-for-it)
 - [The host's name in the EC2 console](#the-hosts-name-in-the-ec2-console)
@@ -1347,7 +1347,7 @@ history;** where the rewrite keeps each is
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\provision.log`, `provision.lock` | People and checks; `provision`; from v0.09 `deploy`, which holds the lock for its life as a run does, creating the lock and its folder when missing (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, which holds the lock for its life in the same way, and from v1.20 waits for it up to 60 seconds ([retire](#retire), step 3; D252 A11, #0682); from v1.15 `disk`, but for its list, in the same way ([disk](#disk)); from v1.20 `grow`, in the same way ([grow](#grow)); the driver and `guard`, which try the lock, `guard` without creating it or its folder; from v1.2 `up` and the ProxyCommand's `up`, which try it as `guard` does, without creating it or its folder, before they start a stopped host, and hold nothing ([up](#up), step 1a; D138, O1; #0342) | `provision` alone, which opens the log itself and writes every line of it, its own lines alone (architect, 2026-11-21, for v0.07-T03); the driver makes the host's folder before a start, and never opens the log (P14, architect, 2026-11-20, for v0.07-T01); `retire` removes the log, then releases the lock and removes its file, then the folder when it is empty ([retire](#retire), steps 9 and 11; architect, 2026-11-28, for v0.12-T06, pin P17) | The provisioning run's log and its lock, held for the run's life ([provision](#provision); [state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\desktop-<hex>.dcv` (from v1.15) | Amazon DCV's viewer | [`desktop`](#desktop), which removes it as it ends, and one older than a day that an ended command left; removed by `retire` | The connection file the viewer is given ([state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\guard.log` | People | `guard` alone, a line at a time; created at its first line | The guard's log: one line per host per stop, unexplained host or failure, and one per failure of the run itself ([guard](#guard); [state.md, The guard's log](state.md#the-guards-log)) |
-| `<state folder>\release.log` | People | From v1.08 `down -Unleased`, and from v1.20 `provision` once its run has ended, and no other of the operator's commands, one line each, through the EC2 driver's writer; created at its first line, but never its folder ([down](#down); [provision](#provision)). The lease CLI's `release` writes its own lines there | The release log: how each release ended its connections and, from v1.08, how each stop that `down -Unleased`, or a run's end, was to make ended ([state.md, The release log](state.md#the-release-log)) |
+| `<state folder>\release.log` | People | From v1.08 `down -Unleased`, and from v1.20 `provision` once its run has ended, and for data disk ends and boot disk steps through the EC2 driver's writer; created at its first line, but never its folder ([down](#down); [provision](#provision)). The lease CLI's `release` writes its own lines there | The release log: how each release ended its connections and, from v1.08, how each stop that `down -Unleased`, or a run's end, was to make ended ([state.md, The release log](state.md#the-release-log)) |
 | `%USERPROFILE%\.agentspace\guard.lock` | The keeper, which tries it before it starts a guard (P3, architect, 2026-11-21, for v0.08-T01) | `guard`, which holds it for its run's life; created if missing, never deleted | The guard's lock ([guard](#guard); [state.md, The guard's lock](state.md#the-guards-lock)) |
 | `%USERPROFILE%\.agentspace\start.log` | People | The ProxyCommand, and `up`, `sync`, `deploy` (in its `sync` step), `bootstrap` and `provision`, one line right before each `ec2 start-instances` they ask for, created at the first line; never read by a program (D171 G3, D172 K12; E1.08-T02-S01) | The start log: the time, the host's name, the program, the kind of alias, whether the call was nested, and the image names of the processes above the program. A line that cannot be written is dropped, and the start goes on ([state.md, The start log](state.md#the-start-log)) |
 | `<ssh folder>\agentspace.d\<host alias>` | The ssh client | Every command given `-Host`, or `-All`, but `retire`, which removes it ([retire](#retire), step 9), and but `disk` when it reaches no host ([disk](#disk)) | The host's operator alias ([state.md, A host's operator alias](state.md#a-hosts-operator-alias)) |
@@ -2472,6 +2472,8 @@ then it made `status`'s two or three calls for each host in turn. `down -All`, `
   4. One `ssm describe-instance-information`, naming every instance that is `running`.
 - **D191 I1's bound, at most three calls a region, is on the last three alone.** The stack read of a
   `ready` record with no instance ID comes beside them, one call for each such record.
+  From v1.26 a region with stopped machines missing a root mapping also needs one
+  `ec2 describe-snapshots` for their [boot disks](#a-boot-disk-that-is-away).
 - **A host that has failed MUST NOT be in a later call.** Its failure prints at its own place in the
   report.
 - **Each host is matched with its element of an answer by its ID, never by position**, since an
@@ -5084,6 +5086,8 @@ to succeed (lease-api.md, States), not that an agent can work there yet.
   ([No capacity](#no-capacity); D206 W7).
   **From v1.20 a run whose region has no network leaves `no-network`, with the region** ([Where a new host
   goes](#where-a-new-host-goes); D252 A4).
+  **From v1.26 a failed [boot disk return](#a-boot-disk-that-is-away) or an unsafe new
+  stack beside a boot snapshot leaves `boot-disk`** (D268 J11, J12).
   **From v1.25 a full Linux boot disk leaves `disk-full`** with the MiB free for the login user (D265 H24).
 
 **When step 3 or step 8 cannot change the registry** (its lock not taken, or a write that fails),
@@ -6682,13 +6686,13 @@ SSM       -
   host's `Leases` line, and a `Guard` line where one applies, follow as for any host, and the host
   MUST NOT count as failed, so `status -All` exits 0 when every other host reads ([status
   -All](#status--all)).
-- **In every other state (`pending`, `running`, `stopping`, `stopped`) a missing root volume MUST
-  stay a failure**, with the message it had before #0278,
-  `agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].BlockDeviceMappings[].Ebs.VolumeId.`
-  ([Calls by command](#calls-by-command)), since an instance that is not going away always has its
-  root volume. So does a missing `RootDeviceName`, in any state.
-- **`grow` is not changed by it**: it needs the root volume in every state, and a missing one fails
-  it with the same message ([grow](#grow)).
+- **From v1.26 a stopped machine with no mapping at its root device name** can have
+  [a boot disk that is away](#a-boot-disk-that-is-away). Both forms of `status` MUST report
+  the matching save on the `Disk` line or fail that host if the save cannot be verified.
+  A missing `RootDeviceName` or an ambiguous mapping is no proof of absence.
+- In `pending`, `running` or `stopping`, a missing root volume still fails the read
+  ([Calls by command](#calls-by-command)). [`grow`](#grow) needs a root volume and brings
+  an absent disk back first.
 
 **`status` never starts a host.** **Stdout:** nothing. **Exit codes:** 0 and 1. **The five
 lines print only once every call they need has succeeded** (architect, 2026-11-19, for
@@ -7037,6 +7041,10 @@ then at most once every 300 seconds, as `agentspace-operator guard` with no othe
 ([keeper.md, Starting the guard](keeper.md#starting-the-guard); D56, D63); **a person MAY run it
 too**, and a run by hand is logged and decided the same way.
 
+From v1.26 the guard also [puts boot disks away](#a-boot-disk-that-is-away) after the
+data disk checks and cleans up snapshots after successful returns. The stop and horizon
+rules below apply independently of this work.
+
 **It acts on every host in the host registry, every run, and takes no `-Host` or `-All`** (D63). It
 is not `-All`: it prints no `Host` line, and it decides every host from one read of the files and
 one `ec2 describe-instances` call, from v1.11 one a region (D183 R2), rather than running a command
@@ -7174,7 +7182,7 @@ checks ([Command line](#command-line)):
      (architect, 2026-11-21, for v0.08-T01, S01 batch). An element with no string `InstanceId` is ignored.
 6. **Decides each host, in the registry's order**, by its instance's `State.Name`:
    - **Anything but `running`** (`pending`, `stopping`, `stopped`, `shutting-down`,
-     `terminated`): nothing. No line, no stop and no horizon (architect, 2026-11-21, for v0.08-T01, S01 batch). A `pending`
+     `terminated`): no stop, horizon or line for either (architect, 2026-11-21, for v0.08-T01, S01 batch). A `pending`
      host is decided at the next run that finds it `running`.
    - **`running`, with its instance's `LaunchTime` missing, or not of its form:** the host's part
      fails with
@@ -7512,14 +7520,14 @@ Exit codes: 0 success, or another guard is running; 1 failure.
 operator retire -Host <project> [-Platform <os/arch>] -Confirm <host name> [-Quiet]
 ```
 
-**Removes one host for good** (D104): its CloudFormation stack, by CloudFormation's delete, waited
-on to the end, which removes the host's instance and its root volume; then the host's laptop files,
-its operator alias, its lines in agentspace's known-hosts file and its folder `hosts\<host name>\`;
-and its record in the host registry. **The host's root volume, and everything on it, is gone for
+**Removes one host for good** (D104). The operator waits for CloudFormation to delete
+the stack, including the instance and any attached root volume. From v1.26 the operator also removes
+any detached boot volume and boot snapshots. It then removes the operator alias, the host's lines
+in agentspace's known-hosts file, its folder `hosts\<host name>\` and its record in the host registry. **The host's root volume, and everything on it, is gone for
 good, and nothing brings it back** (architect, 2026-11-28, for v0.12-T06, pin P9): the template
 gives no resource a `DeletionPolicy` and the instance no termination protection, and marks the
-root volume `DeleteOnTermination` (`infra/agentspace.yaml`), so the stack's delete deletes the
-volume with the instance and keeps no snapshot. It is how a host is replaced: the project stays on
+root volume `DeleteOnTermination` (`infra/agentspace.yaml`), so deleting the stack removes the
+attached volume with the instance. The stack itself keeps no snapshot. It is how a host is replaced: the project stays on
 the project list, so its next lease for that hostname makes a new host, by a provisioning run, as
 its first lease there did (D48, D54). **It is a person's command, or the architect's with Terry's
 yes for that host** (D104), since it destroys the host's disk: **no agentspace program starts it
@@ -7645,7 +7653,7 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
    - **Step 4a, from v1.15, on every platform: refuses a host that still has a disk a project
      added** ([disk](#disk); D206 E5, D209 X14). Once step 4 has found no live lease, **it releases the lease
      state lock**, since no call to AWS is made under it, and reads the host's disks with [disk](#disk)'s
-     `ec2 describe-volumes` and `ec2 describe-snapshots` in the host's region. **Any disk refuses `retire`**, exit 1, with
+     `ec2 describe-volumes` and `ec2 describe-snapshots` in the host's region. **Any data disk refuses `retire`**, exit 1, with
      `agentspace: Host '<host name>' still has disk <label> (<n> GiB), so it is not retired. Remove it first with 'agentspace-operator disk -Host <project> -Platform <platform> -Remove <disk> -Confirm <host name>:<disk>'.`
      With more than one it names each, in the order of [disk](#disk)'s list, as
      `still has disks D: (200 GiB) and E: (64 GiB)` or, of three, `disks D: (<n> GiB), E: (<n> GiB) and F: (<n> GiB)`,
@@ -7699,7 +7707,7 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
    `<region>` being the host's region, where the delete is made (D183 R2)
    (pin P21). A failure fails `retire` under [AWS failures](#aws-failures), #0034's sign-in message
    first, and removes nothing more (pin P7). **The stack's delete removes every resource the stack
-   holds**, the instance and its root volume, which the stack deletes with the instance, the alarm, and
+   holds**, the instance and any attached root volume, the alarm, and
    the role, the instance profile and the security group when they are the host's own ([The stack](#the-stack)), and
    touches no other stack (D44). **A running instance is not refused**: the delete terminates it (pin P9).
 8. **Waits for the delete to end, by the operator's own poll** (pin P4), never by
@@ -7730,7 +7738,11 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
    `'agentspace-operator retire -Host <project> -Platform windows/amd64 -Confirm <project>.windows-amd64'`,
    and a `linux/arm64` host's holds no `-Platform`. `-Confirm <host name>` names the host's name,
    so the line is the one to run.
-9. **Removes the host's laptop files**, in this order, **each one that is already absent counted as
+9. **From v1.26 the operator first removes any remaining boot volumes and snapshots**
+   for this host (D268 J19), even when step 6 found no stack. It checks the volumes and the
+   account's own snapshots in the host's region by the full host name in `agentspace-boot`.
+   If cleanup fails, the record MUST stay so that another `retire` can finish the work.
+   **It then removes the host's laptop files**, in this order, **each one that is already absent counted as
    removed** (pins P5 and P20), so a rerun after any failure goes on where the last stopped:
    1. **The operator alias, `<ssh folder>\agentspace.d\<host alias>`**, in the ssh folder
       `AGENTSPACE_SSH_DIR` names, else `%USERPROFILE%\.ssh`, **when its first line is this host's
@@ -9018,6 +9030,81 @@ the same machine. Neither action starts the host. Choose exactly one.
 Exit codes: 0 done, nothing to do or waiting. 1 refusal or failure.
 ```
 
+#### A boot disk that is away
+
+**A stopped host can have no volume at its root device name.** From v1.26 the guard can
+store the boot disk as a snapshot (D268). The machine stays in its stack. The next lease
+brings the disk back to that machine before startup. This applies to every host, regardless
+of its data disk terms. No project command changes.
+
+**To check a host without starting it**, the keeper SHOULD read `agentspace-operator status -All`.
+On the `Disk` line, `put away, <gib> of <size> GiB, since <time>` gives the snapshot's usage,
+the disk's capacity and the snapshot's start time. A missing root mapping alone proves
+nothing about a snapshot. The [local record](state.md#the-boot-disk-observation) dates
+the first observation and can lag behind AWS after an interruption.
+
+| What AWS shows | What happens next |
+|---|---|
+| The disk is attached | The guard counts 24 hours from its first observation of this machine stopped with this `LaunchTime`. A new launch or a return attempt resets the clock. An unreadable or missing observation starts a new day. |
+| The snapshot is saving | The volume stays attached until a later pass verifies one completed snapshot of that volume and size, taken after attachment for this machine and launch. |
+| The volume has detached | A lease can still get the original volume back. A later guard pass can delete it only if it is available, unattached and still the verified snapshot's source. |
+| Only the snapshot remains | The next lease restores the same size in the machine's zone. A return interrupted after volume creation can reuse the single matching volume. |
+| The disk is back | A restored volume and its snapshot both cost money until cleanup. The guard checks that the volume is the root, initialization is complete and `last_success_at` shows a successful run after attachment and launch. |
+
+**Putting it away.** The guard takes at most one step per pass after settling due data disk
+ends. The keeper MAY use [`boot-disk -PutAway`](#boot-disk) to take one step immediately.
+That skips only the day's wait. Under `provision.lock` each step requires a complete lease
+file read under its lock, no live lease on that host, a complete stack naming that stopped
+machine and clocks within five minutes. Before detaching, the operator MUST remove older
+verified boot snapshots, check that only the current one remains and tag the source volume.
+Other tools MUST NOT attach, write to or retag these volumes between passes. A write from
+another machine can go undetected.
+
+**Bringing it back.** A provisioning run checks the boot disk under the host's lock before
+settling the old data disk hold or changing the stack. A return needs the machine's identity
+even if the stack is incomplete. A run MUST NOT create a new stack beside a boot snapshot
+of that host. Single-host `up`, `sync`, `bootstrap`, `deploy` and `grow` also bring the disk back.
+`sync -All` includes stopped hosts with `ready` records and skips `creating` and `failed` ones. A stopped host can grow its disk without starting.
+
+- The operator uses the attached root first. With the root absent, it MUST find exactly one
+  completed snapshot for this machine and launch. It reattaches the source if available,
+  reuses a matching restored volume or creates one if neither exists. Conflicting candidates
+  hold the host. It MUST NOT substitute an older snapshot or another host's disk.
+- A new volume is encrypted gp3 at 3,000 IOPS and 125 MiB/s. The operator requests
+  initialization at 300 MiB/s and retries at the AWS default if AWS refuses the rate.
+  It attaches at the machine's own root device name and verifies `DeleteOnTermination`
+  is true before starting. An interrupted return can finish that setting on the next try.
+- Boot volumes and snapshots carry `agentspace-boot` (full host name) and
+  `agentspace-boot-machine` (machine ID). The snapshot also carries `agentspace-boot-launch`.
+  Their console names are `<host name>-boot` and `<host name>-boot (away)`.
+  Neither MAY carry `agentspace-project` or `agentspace-kept`. Data disk operations,
+  including removal, rename, copy and the retirement check, can proceed with the boot disk away.
+
+**If the host is held**, the keeper MUST leave the disk and snapshots alone. A failed return
+leaves the lease `pending` with cause `boot-disk`. The next try checks again. The keeper SHOULD
+read [the attention log](keeper.md#the-attention-log), [the release log](state.md#the-release-log)
+and the host's `provision.log`, check the host name and platform, then preview the return.
+For example, the first command checks a Windows host and the second brings its disk back
+without starting it.
+
+```powershell
+agentspace-operator boot-disk -Host <project>.<hostname> -Platform windows/amd64 -BringBack -DryRun
+agentspace-operator boot-disk -Host <project>.<hostname> -Platform windows/amd64 -BringBack
+```
+
+The keeper MUST resolve any doubt about identity or freshness before proceeding. A preview
+does not prove that attachment will succeed. After a transient failure the keeper MAY retry
+the same command. If the cause persists or files look old or missing, the keeper MUST stop
+and tell the architect. Retirement destroys the saved disk.
+
+**Before rolling back to a build older than v1.26**, the keeper MUST stop the
+[keeper program](keeper.md#stopping-and-starting-the-keeper) and wait for any guard or
+provisioning run to finish. With v1.26 still installed, the keeper MUST check all hosts,
+run `boot-disk -BringBack` on each host whose disk is away or whose return was interrupted,
+then verify with `status -All` that each machine has its root volume. Any failure or doubt
+blocks rollback. No older build MAY be installed while a boot disk is away.
+The [other install restrictions](../README.md#install-it) still apply.
+
 ### desktop
 
 ```
@@ -9737,6 +9824,13 @@ sent with the host's platform's Session Manager document ([The platform seam](#t
 `windows/amd64`'s document, question and messages are the seam's Windows column, and its rules and
 limits are these ([Windows hosts](#windows-hosts)). Place never runs it: a lease is never placed
 while a host is made, and the provisioning run does the waiting (D48).
+
+**From v1.26 a known missing boot disk blocks a start** (D269 P1, P4). Before asking the
+gate for a stopped or stopping machine, the shared step checks for a readable root device
+name and a readable list of mappings with no entry at that name. In that case it fails with
+`agentspace: The boot disk of '<host>' is put away, so its machine was not started. A lease brings it back.`
+An uncertain mapping alone does not trigger this refusal. The ProxyCommand cannot restore a
+disk, even with a live lease. [A provisioning run can](#a-boot-disk-that-is-away).
 
 **The shared step MUST NOT try the host's `provision.lock`** (D138, O1; #0342). A provisioning run
 starts its host through it, under the lock that run holds, so a try there would find the run's own
@@ -16816,9 +16910,9 @@ name in the EC2 console](#the-hosts-name-in-the-ec2-console); #0585).
 | `up`, `sync`: [start and wait](#starting-a-host-and-waiting-for-it) | `ec2 describe-instances --instance-ids <id>` (JSON); if stopped, `ec2 start-instances --instance-ids <id>` (JSON); if stopping, `ec2 wait instance-stopped --instance-ids <id>`, then `ec2 start-instances`; `ec2 describe-instances` again, for the launch time, only if it was `running` (FB-09) and is not the instance a nested `up` was told is ready (D172 K13), for which it makes no further call; while waiting, every 5 seconds, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and once that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace up: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON) |
 | `sync` | The above, and no other AWS call of its own: the host's patch run is waited for on the host, over SSH, and each ssh or scp makes its own nested `up`'s calls and a tunnel. No `ssm send-command` is made |
 | `down` | `ec2 stop-instances --instance-ids <id>` (JSON) |
-| `status` | `ec2 describe-instances --instance-ids <id>` (JSON); `ec2 describe-volumes --volume-ids <vol>` (JSON), but none for an instance that is `shutting-down` or `terminated` with no root volume ([status](#status); #0278); if running, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON) |
+| `status` | `ec2 describe-instances --instance-ids <id>` (JSON); `ec2 describe-volumes --volume-ids <vol>` (JSON), only for a mapped root volume, or `ec2 describe-snapshots` for a stopped instance with no root mapping ([status](#status)); if running, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON) |
 | `down -All`, `sync -All` | The single command's calls for each host in turn, in the registry's order, none for a host it skips ([Every host at once](#every-host-at-once--all)). One call never names two instances |
-| `status -All` (from v1.13; D191 I1) | For each region, when the report reaches its first host that needs AWS, and once: `cloudformation describe-stacks --stack-name <stack>` (JSON) for each `ready` record with no instance ID; then one `ec2 describe-instances --filters Name=instance-id,Values=<id>,<id>,...` (JSON); then one `ec2 describe-volumes --filters Name=volume-id,Values=<vol>,<vol>,...` (JSON), the root volumes that answer gave; then one `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>,<id>,...` (JSON), the `running` instances. The IDs are in the registry's order, joined by commas, each filter one argument; no call is made that would name no ID, and none names a host that has failed ([What `status -All` reads of a region](#what-status--all-reads-of-a-region)). Until v1.13, `status`'s calls for each host in turn. It makes no other call: a host's launch time is read from the `ec2 describe-instances` answer ([status](#status)). Its calls are the same when the lease state file is missing, cannot be read or is not valid (P18, architect, 2026-11-21, for v0.08-T01) |
+| `status -All` (from v1.13; D191 I1) | For each region, when the report reaches its first host that needs AWS, and once: `cloudformation describe-stacks --stack-name <stack>` (JSON) for each `ready` record with no instance ID; then one `ec2 describe-instances --filters Name=instance-id,Values=<id>,<id>,...` (JSON); then one `ec2 describe-volumes --filters Name=volume-id,Values=<vol>,<vol>,...` (JSON), the root volumes that answer gave; then one `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>,<id>,...` (JSON), the `running` instances. The IDs are in the registry's order, joined by commas, each filter one argument; no call is made that would name no ID, and none names a host that has failed ([What `status -All` reads of a region](#what-status--all-reads-of-a-region)). Until v1.13, `status`'s calls for each host in turn. From v1.26 it also asks `ec2 describe-snapshots --owner-ids self --filters Name=tag-key,Values=agentspace-boot` once in each region with stopped hosts missing a root mapping. It reads launch times from the `ec2 describe-instances` answer ([status](#status)). Its calls are the same when the lease state file is missing, cannot be read or is not valid (P18, architect, 2026-11-21, for v0.08-T01) |
 | `grow` | `ec2 describe-instances --instance-ids <id>` (JSON); from v1.20 `cloudformation describe-stacks --stack-name <stack>` (JSON), and nothing more when it refuses; `ec2 describe-volumes --volume-ids <vol>` (JSON); `ec2 modify-volume --volume-id <vol> --size <new>` (JSON). None when `-GiB` is 0 or less, which is refused first, or from v1.20 when the host's `provision.lock` is held or cannot be taken ([grow](#grow)) |
 | `guard` | For each `ready` record with no instance ID, in the registry's order, `cloudformation describe-stacks --stack-name <stack>` (JSON); then, when any host has an instance ID, one `ec2 describe-instances --filters Name=instance-id,Values=<id>,<id>,...` (JSON), the IDs in the registry's order joined by commas, `Name=instance-id,Values=...` one argument (architect, 2026-11-21, for v0.08-T01, S01 batch); then, for each due host whose provisioning lock is free, in the registry's order, `ec2 stop-instances --instance-ids <id>` (JSON); then, for each running host the run did not stop, in the registry's order, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace guard: lease horizon" --parameters commands=<command>` (JSON); then, from v1.13, for each command those sends named, `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON), in rounds a second apart until each has ended, for at most 20 seconds in all (D195 R4). One call never stops or sends to two instances ([guard](#guard)). **No call at all** when `guard.lock` is held or cannot be taken, when the host registry cannot be read or is not valid, or when the lease state file is missing, cannot be read or is not valid (steps 1 to 3; P18, architect, 2026-11-21, for v0.08-T01) |
 | `ca` | None |
@@ -16927,9 +17021,9 @@ included, whichever element of its region's answer the host's is; a running host
 it whether or not a live lease explains the host. When no element
 of `BlockDeviceMappings` has the `RootDeviceName`, or it has no `Ebs.VolumeId`, `<member>` is
 `Reservations[0].Instances[0].BlockDeviceMappings[].Ebs.VolumeId` (architect, 2026-11-19, for
-E0.06-T03-S01). **The one exception is `status`'s read of an instance that is `shutting-down` or
-`terminated`**: a missing root volume there is reported as `Disk      -` and fails nothing
-([status](#status); #0278, dev lead's pin T02-S03-P1 of v1.0-T02).
+E0.06-T03-S01). **For an instance that is `shutting-down` or `terminated`**, `status` reports
+a missing root volume as `Disk      -` without failing (#0278). From v1.26 it also recognizes
+[a verified snapshot on a stopped machine](#a-boot-disk-that-is-away).
 
 **The same form holds for every call's members, with these exceptions** (architect, 2026-11-19,
 for E0.06-T01-S03):

@@ -3,7 +3,7 @@
 RFC 2119 keywords. The capitals are load-bearing.
 
 Agentspace runs coding agents on EC2, off the laptop. Each lease names a project and one host.
-A new name starts a new host. A later lease for that name reuses the boot disk and any kept data
+A new name starts a new host. A later lease for that name brings back the same boot files and any kept data
 disks. The last release requests a stop at once. An hour without proof of life also stops the host
 ([A host's life](#a-hosts-life)).
 
@@ -802,7 +802,13 @@ Four things stop a host:
   `pending` while a provisioning run starts the host**, and is `ready` once the host takes SSH; a
   connection through the alias of a lease that is still `ready` on a host stopped meanwhile starts
   it again (D153 F1, F6).
-- **Retirement permanently deletes that host's boot disk, sign-ins and files.** The project MUST
+- **From v1.26 the guard can put the boot disk away as a snapshot** after observing the host
+  stopped for 24 hours with no live lease. The next lease restores it on the same machine before
+  startup, including the home folder, tools, sign-ins and SSH host keys. This works on both sets of
+  data disk terms and needs no flag. The [contract](docs/using-agentspace.md#the-contract) gives the
+  extra start time measured on test hosts. The keeper can check [where the boot disk is](docs/operator.md#a-boot-disk-that-is-away)
+  with `agentspace-operator status -All` without starting anything.
+- **Retirement permanently deletes that host's boot disk, its snapshots, sign-ins and files.** The project MUST
   save its work off the host, ask agentspace's keeper to remove its data disks while a ready lease
   still holds it, then release its leases there and request retirement. Other hosts are unaffected.
   Only agentspace's keeper MAY retire it, on Terry's word. The keeper uses
@@ -1352,6 +1358,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 **An install is a copy of one build's files into one folder, `%USERPROFILE%\.agentspace\bin`**
 (D37; [operator.md, The install folder](docs/operator.md#the-install-folder)). A person or an agent acting
 at that person's request copies the files.
+
+**The keeper MUST NOT install a build before v1.26 while any boot disk is away** (D268).
+The keeper MUST [bring each disk back and verify it](docs/operator.md#a-boot-disk-that-is-away)
+with the current programs first. Earlier restrictions still apply.
 
 **Once a lease or project record has any v1.25 disk member, no build before v1.25 MAY be
 installed** (D265 H21). After installation the keeper MUST wait for each existing project's keeper
