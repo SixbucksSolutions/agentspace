@@ -1,0 +1,82 @@
+# The architect's handoff: v1.26 (#0754), boot disks on a diet
+
+RFC 2119 keywords; the capitals are load-bearing. Written at 7:53am on 2027-01-01, to plan v1.26, for an architect who remembers nothing. It stands alone. Times are Eastern.
+
+## Your work
+
+**Plan v1.26, and lay it out by D214: design, stories by turn, staffing, AWS resources, cards, and push it.** Terry's paste that starts you is the word for that. **Nothing is built, and no machine is made, until he turns the key.** One thing of the plan may need a measurement first ("The trial", below): ask for its key apart from the release's.
+
+## What Terry wants
+
+- **"I don't mind projects having a bunch of free space when running. I _really_ don't want to pay for unused space when machines are off"** (2027-01-01; D267 B2). He said it over a screenshot of v1.25's first snapshots, 160 GiB of data disks kept as 26 GiB: "This screenshot basically pays for the 1.25 release in my mind".
+- His projects' hosts are off for longer than they run, or much longer. So a stopped host is most of what he pays for.
+- **He weighs time above money.** He calls v1.25's return "almost free in terms of time" at 60 seconds for a whole lease. A start that gets minutes slower would spend what the release saves.
+- He does not want a project talked into a smaller disk for its free space.
+
+## Where it stands
+
+- **v1.25 is in Completed and installed** since 1:01am, 2027-01-01. `milestones.json` holds none, and no dev lead runs.
+- **All eight projects are on v1.25's new disk terms** since that morning, and each has done its first release on them. Their ten data disks become snapshots while the host is off. At 7:51am seven were put away, and OpsFloor's, Xpired's D and ItineraryWatch's were under way. **The keeper sends you a line for each: tell Terry, and tell OpsFloor's and Xpired's keepers that their hosts are theirs again** (Xpired's only once D is done too).
+- **The first real disk made the whole round trip:** ItineraryWatch's lease was `ready` in 60 seconds, with its checkout clean, `git fsck` silent and its 939 files there.
+- **19 old safety snapshots of 2026-12-27 are deleted,** on Terry's typed word to the keeper.
+- **What is still billed whole for a stopped host: its boot disk.** 196 GiB at nine hosts (the keeper, 7:29am): eight Linux hosts at 12 GiB, and Xpired's `gpu-desktop` with a C: of 100 GiB. **Half of it is that one disk.** Windows test hosts have the same C:, and a fleet sleeps between its lists.
+- **agentspace's own host** is on the old terms, so its 32 GiB data disk is billed whole until `/data/d` has a name. That ends the architect's session, and needs Terry's word (D265 H20; [handoff-v1.27.md](handoff-v1.27.md), "What v1.25 left open", 2).
+
+## Start here
+
+1. **You are agentspace's architect,** on its own `linux/arm64` host, in `/data/d/agentspace`, branch `main`. AGENTS.md has your role and is loaded already. The host is an `m` with 16 GiB. That is enough to plan, and not to run the release.
+2. **Read #0754 whole:** `localswim card get c74ddc68-9c3a-4434-8435-563c596d3229 754`. It has the goal, what MUST hold, three candidates and two folded cards, #0752 and #0753.
+3. **Read [decisions-index.md](decisions-index.md) whole.** Then, for this release: D46, D132, D206 E1, D209, D224, D230, D245, D249, D252, **D265 and D266 with U1 to U22**, and D267.
+4. **Read [runs/v1.25-kept-disks.md](runs/v1.25-kept-disks.md),** the numbers of a disk that is put away and comes back.
+5. **Design it, and attack the design with fresh reviewers** before it is laid out. D265 had that, and they found ways to lose a disk.
+6. **Lay it out.** The models are D265, D266, [plans/v1.25.json](plans/v1.25.json) and card #0743; `/data/d/briefs/v1.25/` has `make_cards.py`, `cards.py` and `epic.py`. Then tell Terry in a few lines, with one paste for the key in a block of its own.
+
+## What the design has to settle
+
+1. **Which way, by numbers and not by taste.** The three candidates are on the card. They differ most in what CloudFormation makes of it.
+2. **What a start costs.** A boot disk fresh from a snapshot is read slowly until AWS has copied it in, and here that is the system itself: sshd, and all of Windows. v1.25 measured data disks alone.
+3. **What is on a boot disk that nothing can make again:** Terry's sign-ins by hand, Codex's among them, the home folder, a project's own tools, the host's ssh identity. Losing one is a failure of the release, as a lost data disk was in v1.25.
+4. **The stack.** The machine and its boot disk are in the host's own CloudFormation stack, and the data disks are not. What a later update of that stack does to a boot disk changed under it MUST be tried on a real one (D132 P2 says why an update never passes the size).
+5. **Which hosts get it, and from when.** A data disk has terms of its own per project, since it can be deleted. Here nothing may be lost, so it may need no consent. Say which, and why.
+6. **Short stops.** The full disk is paid until its snapshot is complete. A host that is back within minutes gains nothing, and MUST lose nothing.
+7. **Whether Windows alone is the first step.** One C: of 100 GiB is half of what there is, and eight Linux disks of 12 GiB are the other half.
+8. **A host that is never taken again** keeps a snapshot for good. Say who sees that, and where.
+
+## The trial, before the code stands on it
+
+**Ask Terry for it as one key of its own, before the layout or as its first step:** throwaway hosts, two Linux and two Windows, for about an hour. It answers 1, 2 and 4. In v1.25 such a trial in the first half hour settled the design (D265 H12). By hand, with AWS's own calls:
+- What a used C: really holds, and the size of its snapshot.
+- From a stopped host: snapshot, the boot disk off and deleted, a new one from the snapshot, start. Seconds to ssh and to `ready`, with AWS's faster copying and without, against the same host's plain start.
+- The files, rights and identities before and after.
+- Then an update of that host's stack, a change of its type, and a retire.
+
+## What AWS's pages say (read on 2027-01-01)
+
+- **The boot disk of a stopped machine can be detached:** "If an EBS volume is the root device of an instance, you must stop the instance before you can detach the volume." Whether another is then taken as root, and under which device name, that page does not say. The template names `/dev/sda1`.
+- **AWS's own "replace root volume" needs a running machine** ("The instance must be in the `running` state"), and takes only snapshots made directly of that machine's own root volumes. So it does not fit a host that is off.
+- **Faster copying-in** is 100 to 300 MiB/s, billed by the snapshot's data at each use. v1.25 asks 300 for each return.
+- **CloudFormation:** a change of a `BlockDeviceMappings` entry other than `DeleteOnTermination` replaces the machine. Nothing was found on a boot disk changed outside the stack, nor on the start of a machine that has none.
+
+## What the code says
+
+- **The engine that ends and keeps data disks is `crates/agentspace-sync/src/disks_end.rs` and its folder,** 1,674 lines. `volumes.rs` leaves the boot disk out on purpose, by `machine.rs`'s `root`. It works in passes, each safe to cut: one whole copy exists at every moment, and a doubt leaves everything (D265 H5, H8).
+- **A snapshot stands for its volume only when the machine was not started since** (D266 U6). EC2 gives no time for a machine that stopped itself.
+- **The stack:** `infra/agentspace.yaml`, resource `Instance`: `/dev/sda1`, gp3, `RootVolumeGiB`, encrypted, `DeleteOnTermination: true`. So whatever deletes the machine deletes its boot disk.
+- **Starts are made in more than one place:** by a run, and by an ssh through `agentspace-ssh-proxy`, the quick one. **Each way to start a host MUST know that its boot disk may be away,** or a host will not come up. Find them all first.
+- **The times of a start today:** `scripts/live/boot-timing.py` and `scripts/live/new-host-times.py` measure them. `scripts/live/disks-end.py` is the model of a live check.
+
+## What this morning taught
+
+- **Snapshots of real disks went faster than the trial's:** 4 and 5 minutes for 64 GiB disks with 6 to 8 GiB in them, and 12 for 12 GiB. Three took more than 20. AWS gives no promise.
+- **A Windows GPU host took 7 minutes to read `stopped`** (7:18am to 7:25am). Nothing can be put away before that.
+- **The dry run prints nothing of a host that is still stopping** (#0752). It cost a round of worry.
+- **A keeper that gets an order with no undo from another session asks Terry itself.** So give him one paste for the session that does it, and do not ask him the same thing in two places.
+- **Terry's words on length:** "that was a fuxcking wall of text". One to three points.
+
+## For the run, once it has its key
+
+AGENTS.md's rules for staffing and for AWS hold: dev leads on Astra/high in Codex, fast, a host one size above its plan, and a fleet made ahead. [handoff-v1.27.md](handoff-v1.27.md), "How a turn runs now", has what v1.25 taught, and `/data/d/briefs/v1.25/` its tools. The laptop is what everything waits for.
+
+## What only Terry can say
+
+The key, the trial's hosts, an install and a retire. For this release also: how much slower a start may get, when the trial shows that it does.
