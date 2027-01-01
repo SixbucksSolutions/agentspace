@@ -74,6 +74,58 @@ class MeasurementTests(unittest.TestCase):
             self.arm.attached = []
         return {}
 
+    def test_cleanup_covers_restored_disks_snapshots_and_detached_originals(self):
+        original = "vol-" + "d" * 17
+        snap = "snap-" + "f" * 17
+        self.source.update(VolumeId=original)
+        self.snapshot.update(VolumeId=original, SnapshotId=snap, VolumeSize=64)
+        self.disk.update(State="in-use", SnapshotId=snap)
+        self.arm.instance.return_value = "stopped"
+        self.arm.say = Mock()
+        copies = [self.snapshot]
+        deleted = []
+
+        def observe(verb, *args):
+            if verb == "describe-volumes":
+                if args[-1] in (original, "Name=volume-id,Values=" + original) or any(
+                    "tag:agentspace-project" in arg for arg in args
+                ):
+                    return {"Volumes": [self.source]}
+                return {"Volumes": [self.disk]}
+            if verb == "describe-snapshots":
+                return {"Snapshots": copies}
+            if verb == "delete-snapshot":
+                deleted.append(args[-1])
+                copies.clear()
+            elif verb == "delete-volume":
+                deleted.append(args[-1])
+                row = self.disk if args[-1] == RETURNED else self.source
+                row["State"] = "deleting"
+            elif verb == "detach-volume":
+                self.disk.update(Attachments=[], State="available")
+                self.arm.attached = []
+            elif verb != "wait":
+                raise AssertionError("Unexpected request")
+            return {}
+
+        self.arm.aws.side_effect = observe
+        for row, field, bad in (
+            (self.disk, "Tags", labels(self.arm.mark("return") | {"project": "other"})),
+            (self.source, "Attachments", [self.attachment]),
+            (self.snapshot, "State", "pending"),
+            (self.snapshot, "VolumeId", "different"),
+        ):
+            old = row[field]
+            row[field] = bad
+            with self.assertRaises(RuntimeError):
+                self.arm.clean_up()
+            row[field] = old
+            self.assertFalse(deleted)
+        self.arm.clean_up()
+        self.assertTrue(deleted == [RETURNED, snap, original])
+        self.arm.clean_up()
+        self.assertEqual(len(deleted), 3)
+
     def test_only_eight_hosts_and_dry_calls(self):
         with self.assertRaises(RuntimeError):
             Trial("l5", False, None)

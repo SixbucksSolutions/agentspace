@@ -103,7 +103,7 @@ class StandIn:
         t._closed, t._legacy, t._lock, t._reservations = False, False, threading.Lock(), {}
         t._stack = lambda item: None
         t.leases = lambda: list(self.leases.values())
-        t._verify = lambda item: {"state": "ready", "instance_id": "machine"}
+        t._verify = lambda item: {"state": "ready", "instance_id": "i-" + "c" * 17}
         t._registry = lambda: {name: t._verify(None)} if self.leases else {}
         t._aws = self.aws
         t._volumes = lambda: list(self.volumes.values())
@@ -137,7 +137,7 @@ class StandIn:
             "State": "in-use",
             "Size": gib,
             "SnapshotId": snapshot,
-            "Attachments": [{"InstanceId": "machine", "State": "attached"}],
+            "Attachments": [{"InstanceId": "i-" + "c" * 17, "State": "attached"}],
             "Tags": self.tags(**{tag: name}),
         }
 
@@ -168,7 +168,7 @@ class StandIn:
         raise AssertionError("Unexpected AWS request")
 
     def create(self, words):
-        identity = str(len(self.leases) + 1)
+        identity = f"{len(self.leases) + 1:08x}-" + "-".join(("d" * 4, "4ddd", "8ddd", "d" * 12))
         ready = "--wait" in words
         row = {
             "id": identity,
