@@ -29,6 +29,7 @@ fn name(sub: Sub) -> &'static str {
         Sub::Touch => "touch",
         Sub::ProjectCreate => "create",
         Sub::ProjectLimits => "limits",
+        Sub::ProjectDisks => "disks",
         Sub::ProjectShow => "show",
     }
 }
@@ -59,7 +60,9 @@ fn command_for(sub: Sub) -> ParsedCommand {
             ],
             None,
         ),
-        Sub::ProjectCreate | Sub::ProjectLimits | Sub::ProjectShow => (vec![], Some(os("x"))),
+        Sub::ProjectCreate | Sub::ProjectLimits | Sub::ProjectDisks | Sub::ProjectShow => {
+            (vec![], Some(os("x")))
+        }
         Sub::CopyList => (vec![("project".into(), os("x"))], None),
         Sub::CopyMake => (
             vec![
@@ -129,6 +132,7 @@ fn run_answers_every_subcommand_with_internal_when_no_home_is_set() {
         Sub::Touch,
         Sub::ProjectCreate,
         Sub::ProjectLimits,
+        Sub::ProjectDisks,
         Sub::ProjectShow,
         Sub::CopyList,
         Sub::CopyMake,

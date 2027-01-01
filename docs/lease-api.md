@@ -4957,12 +4957,14 @@ Subcommands
   create      Register a project and arrange its GitHub sign-in
   show        See limits, use, hosts, leases, data disks and copies
   limits      Read or change the five limits
+  disks       Read or change disk terms for new leases
   -h, --help  Print this help and exit
 
 Examples
   agentspace project create demo --repository team/demo
   agentspace project show demo
   agentspace project limits demo
+  agentspace project disks demo
 
 Exit 0 prints JSON. Errors go to stderr. Exit 1 means internal failure,
 2 invalid input or refused values and 3 unknown project or forbidden request.
@@ -5120,10 +5122,11 @@ First host
   the home folder on either system. Claude Code needs no hand sign-in.
   Terry signs Codex in once per host. See agentspace guide codex.
 
-  While working, lease touch and renew cover proof and expiry. After
-  release the same name reuses the checkout and sign-ins. The project
-  SHOULD ask for retirement when finished with the host. The steps before
-  retirement are in agentspace guide.
+  New projects have disks that end with the lease. To keep the checkout
+  above, the project MUST name its disk when releasing the lease.
+    agentspace lease release <id> --retain-data-dir demo-git-repo
+  Expiry can erase the disk. The project SHOULD ask for retirement when
+  finished with the host. See agentspace guide for the steps.
 ```
 
 ### agentspace project limits
@@ -5166,6 +5169,49 @@ only reads them. A change preserves other limits. Exit 2 means invalid
 input or missing confirmation, 3 unknown project or request from a host.
 ```
 
+### agentspace project disks
+
+The laptop reads or changes the [project list](state.md#the-project-list).
+The reply gives the normalized `project`, `applies_to` set to `new_leases`, and
+`end_with_lease`, true when those leases take the new terms. Each entry in
+`leases` gives one live lease's `id`, `host`, `platform`, `state` and original
+`end_with_lease`. A change MUST NOT rewrite any lease. The command makes no AWS call.
+
+An unlisted project with a host reads as off. A change MUST name a listed
+project and give the same normalized name with `--confirm`. A confirmation alone
+or a missing one is `usage` on `confirm`. A mismatch is `invalid_value` on
+`confirm`. A value other than `on` or `off`, ignoring case and surrounding
+spaces, is `invalid_value` on `end-with-lease`. A request with `--asked-by`
+is `not_allowed`, even for a read.
+
+**Help:**
+
+```
+Usage: agentspace project disks <project>
+       [--end-with-lease on|off --confirm <project>]
+
+Read or change a project's data disk terms on the laptop. RFC 2119 keywords
+apply. The keeper MUST wait for the project's confirmation before enabling
+these terms. A change affects new leases only. An existing lease keeps its
+terms. A hold with even one ready lease on the old terms ends no disks.
+
+Options
+  --end-with-lease on    At the end of a hold, delete every data disk that
+                         no release kept with --retain-data-dir. An hour
+                         of silence leaves disks until the lease expires.
+  --end-with-lease off   Leave disks in place when the hold ends.
+  --confirm <project>    Required for a change. The project name MUST match.
+  -h, --help             Print this help and exit
+
+Examples
+  agentspace project disks demo
+  agentspace project disks demo --end-with-lease on --confirm demo
+
+Exit 0 prints JSON with the terms for new leases and each live lease's
+own terms. Exit 1 means a local failure, 2 invalid input or a missing
+confirmation, and 3 an unknown project or a request from a host.
+```
+
 ### agentspace project show
 
 This read returns one JSON document, with the same `project` and `limits` as
@@ -5203,8 +5249,12 @@ Examples
   agentspace project show
 
 Exit 0 prints JSON with limits and use, hosts with platform, size, state
-and last use, live leases, data disks and copies. An unavailable observation
-and any total depending on it read as "unknown". Warnings go to stderr.
+and last use, live leases, data disks and copies. The end_with_lease flag
+applies to new leases. For each disk, storage is "there" for a volume or
+"kept" for a snapshot alone. The current hold gives ends_at in UTC or
+"stays" when it ends no such disk. A release or renewal can change this.
+Unavailable observations and totals that depend on them read as "unknown".
+Warnings go to stderr.
 Exit 2 means invalid input and 3 unknown project or forbidden request.
 ```
 

@@ -495,3 +495,29 @@ fn search_one_hundred_thousand_lease_files_for_premature_ends() {
     // In particular, 10^5 - 8^5 include at least one live lease.
     assert_eq!(counts, [11_693, 67_232, 10_275, 10_800]);
 }
+
+#[test]
+fn display_reports_future_holds_without_changing_the_decision_to_act() {
+    use agentspace_state::{DisplayEnd, display_end};
+    let now = hour(4);
+    let first = release(ready(1, 0, 8), 3, &[SOURCE]);
+    let second = ready(2, 2, 7);
+    let mut records = vec![first, second];
+    assert_eq!(
+        display_end(&records, &host(), now),
+        DisplayEnd::At {
+            end: hour(7),
+            keep: std::collections::BTreeSet::from([SOURCE.to_owned()]),
+        }
+    );
+    assert_eq!(ends(&records, &host(), now), Ends::Live);
+    records[0].disks_end = false;
+    assert_eq!(display_end(&records, &host(), now), DisplayEnd::Stays);
+    records[0].disks_end = true;
+    records.push(pending(3, 4));
+    assert_eq!(display_end(&records, &host(), now), DisplayEnd::Unknown);
+    assert_eq!(ends(&records, &host(), now), Ends::Live);
+    records[2] = records[1].clone();
+    assert_eq!(display_end(&records, &host(), now), DisplayEnd::Unknown);
+    assert_eq!(ends(&records, &host(), now), Ends::Never);
+}

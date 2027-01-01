@@ -38,7 +38,7 @@ use std::fmt;
 
 pub use atomic::{WriteFailure, write_atomically, write_atomically_within};
 pub use echo::{EchoStays, StdinConsole, SystemConsole, Unseen, with_stdin_echo_off};
-pub use ends::{Ends, ends, ends_before_run};
+pub use ends::{DisplayEnd, Ends, display_end, ends, ends_before_run};
 pub use github::{
     GithubToken, StateFailure, github_token, github_token_path, is_github_token,
     remove_github_token, store_github_token,
@@ -213,6 +213,7 @@ pub enum OutputKind {
     /// `project create`'s document, from v1.13 (D191 P1 to P7).
     ProjectCreate,
     ProjectLimits,
+    ProjectDisks,
     ProjectShow,
 
     CopyMake,
@@ -938,6 +939,7 @@ pub fn validate_output(kind: OutputKind, doc: &Value) -> bool {
         OutputKind::CopyDelete => "copy-delete.output",
         OutputKind::ProjectCreate => "project-create.output",
         OutputKind::ProjectLimits => "project-limits.output",
+        OutputKind::ProjectDisks => "project-disks.output",
         OutputKind::ProjectShow => "project-show.output",
     };
     schemas::validate(name, doc) == Some(true)

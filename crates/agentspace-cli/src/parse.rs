@@ -112,6 +112,7 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
             "most-copies",
             "confirm",
         ],
+        Sub::ProjectDisks => &["end-with-lease", "confirm"],
         Sub::ProjectShow => &[],
 
         Sub::CopyMake => &["project", "host"],
@@ -511,6 +512,7 @@ fn takes_id(sub: Sub) -> bool {
             | Sub::Touch
             | Sub::ProjectCreate
             | Sub::ProjectLimits
+            | Sub::ProjectDisks
             | Sub::ProjectShow
             | Sub::CopyMake
             | Sub::CopyDelete
@@ -696,14 +698,21 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
             Level::Lease | Level::Project | Level::Copy => {
                 if asked_by.is_some()
                     && level == Level::Project
-                    && (arg.eq_ignore_case("create") || arg.eq_ignore_case("limits"))
+                    && (arg.eq_ignore_case("create")
+                        || arg.eq_ignore_case("limits")
+                        || arg.eq_ignore_case("disks"))
                 {
                     return Parsed::Error(crate::caller::denied());
                 }
                 let (command, found) = if level == Level::Project {
-                    let sub = [Sub::ProjectCreate, Sub::ProjectLimits, Sub::ProjectShow]
-                        .into_iter()
-                        .find(|s| arg.eq_ignore_case(s.name()));
+                    let sub = [
+                        Sub::ProjectCreate,
+                        Sub::ProjectLimits,
+                        Sub::ProjectDisks,
+                        Sub::ProjectShow,
+                    ]
+                    .into_iter()
+                    .find(|s| arg.eq_ignore_case(s.name()));
                     ("project", sub)
                 } else if level == Level::Copy {
                     (
@@ -773,6 +782,7 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                     Sub::Touch => help::TOUCH,
                     Sub::ProjectCreate => help::PROJECT_CREATE,
                     Sub::ProjectLimits => help::PROJECT_LIMITS,
+                    Sub::ProjectDisks => help::PROJECT_DISKS,
                     Sub::ProjectShow => help::PROJECT_SHOW,
 
                     Sub::CopyMake => help::COPY_MAKE,
@@ -822,9 +832,10 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
             }
             if takes_id(sub) && id.is_none() {
                 let (what, field) = match sub {
-                    Sub::ProjectCreate | Sub::ProjectLimits | Sub::ProjectShow => {
-                        ("project name", "project")
-                    }
+                    Sub::ProjectCreate
+                    | Sub::ProjectLimits
+                    | Sub::ProjectDisks
+                    | Sub::ProjectShow => ("project name", "project"),
                     Sub::CopyMake => ("disk name", "disk"),
                     Sub::CopyDelete => ("copy ID", "id"),
                     _ => ("lease ID", "id"),

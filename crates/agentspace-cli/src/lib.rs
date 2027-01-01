@@ -34,6 +34,7 @@ pub enum Sub {
     Touch,
     ProjectCreate,
     ProjectLimits,
+    ProjectDisks,
     ProjectShow,
 
     CopyMake,
@@ -56,6 +57,7 @@ impl Sub {
             Sub::Touch => "touch",
             Sub::ProjectCreate => "create",
             Sub::ProjectLimits => "limits",
+            Sub::ProjectDisks => "disks",
             Sub::ProjectShow => "show",
         }
     }
@@ -63,7 +65,9 @@ impl Sub {
     /// The command it is a subcommand of, in lowercase.
     pub fn command(self) -> &'static str {
         match self {
-            Sub::ProjectCreate | Sub::ProjectLimits | Sub::ProjectShow => "project",
+            Sub::ProjectCreate | Sub::ProjectLimits | Sub::ProjectDisks | Sub::ProjectShow => {
+                "project"
+            }
             Sub::CopyMake | Sub::CopyList | Sub::CopyDelete => "copy",
             _ => "lease",
         }

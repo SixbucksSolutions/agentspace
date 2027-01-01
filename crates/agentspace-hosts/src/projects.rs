@@ -1,6 +1,6 @@
 //! The project list (docs/state.md, The project list; D54, D191 P1 to P7): the projects that may
 //! have a host made. [`add_project`] appends an entry. [`set_limits`] changes only a listed
-//! project's five bounds.
+//! project's five bounds. [`set_disks_end`] sets the terms for its future leases.
 
 use crate::error::{Failure, HostsError, Invalid, ProjectsError};
 use crate::folder;
@@ -357,6 +357,41 @@ fn add_with(
     folder::ensure(&agentspace_dir(home)).map_err(ProjectsError::Unwritable)?;
     writer(&projects_path(home), &bytes, REPLACE_WAIT)
         .map_err(|why| ProjectsError::Unwritable(Failure::from(why)))
+}
+
+/// Set the disk terms of one listed project for future leases (D265 H19).
+/// The caller holds the lease lock and then the registry lock through the
+/// change. A missing entry returns `None`. A repeat leaves the bytes alone.
+pub fn set_disks_end(
+    home: &Path,
+    project: &str,
+    enabled: bool,
+    _held: &HostsLock,
+) -> Result<Option<()>, HostsError> {
+    let Some(bytes) = read_bytes(home).map_err(HostsError::Unreadable)? else {
+        return Ok(None);
+    };
+    let old = parse(&bytes).map_err(HostsError::NotValid)?;
+    let Some(index) = old.projects.iter().position(|p| p.name == project) else {
+        return Ok(None);
+    };
+    if old.projects[index].disks_end != enabled {
+        let mut doc = json::parse(&bytes).map_err(HostsError::NotValid)?;
+        let entry = doc["projects"][index]
+            .as_object_mut()
+            .ok_or(HostsError::NotValid(Invalid::Schema))?;
+        if enabled {
+            entry.insert("disks_end".to_owned(), Value::Bool(true));
+        } else {
+            entry.shift_remove("disks_end");
+        }
+        let mut bytes = doc.to_string().into_bytes();
+        bytes.push(b'\n');
+        parse(&bytes).map_err(|why| HostsError::Unwritable(Failure::ChangeNotValid(why)))?;
+        agentspace_state::write_atomically_within(&projects_path(home), &bytes, REPLACE_WAIT)
+            .map_err(|why| HostsError::Unwritable(Failure::from(why)))?;
+    }
+    Ok(Some(()))
 }
 
 /// Change only limit fields of one listed project. The registry lock covers
