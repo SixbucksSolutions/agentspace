@@ -283,6 +283,9 @@ fn a_lost_detach_reply_after_a_launch_change_leaves_the_source_for_repair() {
     w.interrupt.set(None);
     assert_eq!(w.count("detach-volume"), 1);
     assert!(w.root().is_none());
+    w.advance(5);
+    // The first sight of a different launch starts its own day.
+    assert!(matches!(w.put(false), Step::Nothing(_)));
     w.advance(DAY);
     assert!(matches!(w.put(false), Step::Held(_)));
     assert!(w.back().is_err());
