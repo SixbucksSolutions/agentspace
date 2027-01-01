@@ -455,7 +455,7 @@ new one gets a letter.
                     host first looks for work in git that is only there, and
                     refuses when it finds any.
   -DiscardWork      Skip the check for work on Linux. Required to remove
-                    a Linux disk that is put away.
+                    a Linux disk with a kept snapshot.
   -End              Apply the terms of the host's last lease hold.
   -DryRun           With -End, report what would happen without changes.
   -GiB <n>          For -Add, the disk's size, 32 to 512 on Linux and 32 to
@@ -468,8 +468,9 @@ new one gets a letter.
   -Quiet            Print no progress. The list, dry run and failures still print.
 
 -Add, -Grow and -Rename of a volume need the host running. So does -Remove
-on Linux without -DiscardWork. A disk put away can be renamed with its host
-stopped. All but the list refuse a host that a provisioning run, a deploy or
+on Linux without -DiscardWork. To remove a disk with a kept snapshot, the
+host MUST be stopped or gone. To rename it, its volume MUST also be gone.
+All but the list refuse a host that a provisioning run, a deploy or
 another disk command is working on. AWS allows four changes of a disk in 24
 hours, each only once the one before is completed, which can take hours. A
 disk that holds anything is never formatted. retire refuses a host that still

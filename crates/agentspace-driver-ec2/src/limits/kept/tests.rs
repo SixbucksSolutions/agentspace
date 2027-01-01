@@ -82,7 +82,10 @@ fn a_disk_counts_once_at_its_largest_size_even_during_a_save_or_return() {
 #[test]
 fn the_same_name_on_a_sibling_counts_as_another_disk() {
     let mut sibling = saved(2);
-    sibling["Tags"][5] = json!({"Key":"agentspace-host","Value":"other"});
+    sibling["Tags"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"Key":"agentspace-host","Value":"other"}));
     let aws = Inventory {
         volumes: json!([]),
         saved: json!({"Snapshots":[saved(1),sibling]}),
@@ -101,7 +104,10 @@ fn ambiguous_or_incomplete_inventory_never_authorizes_a_grow() {
         ("agentspace-kept", "other-name"),
     ] {
         let mut row = saved(1);
-        row["Tags"][5] = json!({"Key":key,"Value":value});
+        row["Tags"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"Key":key,"Value":value}));
         assert!(parse(&row, PROJECT).is_none());
     }
     for answer in [

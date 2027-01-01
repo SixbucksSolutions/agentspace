@@ -194,3 +194,31 @@ pub fn dry_lines(host: &Host<'_>, report: &Value, keep: &BTreeSet<String>) -> Ve
     });
     lines
 }
+
+/// A manual change to a saved generation needs the current stack's machine,
+/// even if the registry still names the one it replaced. Check the volume
+/// against that machine, including its root device, before a removal.
+pub fn check_stopped(host: &Host<'_>, disk: Option<&crate::disks::Disk>) -> Result<(), Failure> {
+    let uncertain = || {
+        crate::step_failed("agentspace: The stopped host and its kept disks could not be verified.")
+    };
+    if !host.key.is_valid()
+        || host.key.stack_name() != host.stack
+        || !agentspace_state::is_region(host.region)
+    {
+        return Err(uncertain());
+    }
+    let machine = machine::stopped(host).map_err(|_| uncertain())?;
+    if let Some(disk) = disk {
+        let volumes = volumes::read(host, machine.as_ref()).map_err(|_| uncertain())?;
+        let found = volumes.get(&disk.name).ok_or_else(uncertain)?;
+        if !disk.verified_tags
+            || found.id != disk.id
+            || found.gib != disk.gib
+            || found.attached != disk.attachment.is_some()
+        {
+            return Err(uncertain());
+        }
+    }
+    Ok(())
+}

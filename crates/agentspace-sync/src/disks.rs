@@ -82,6 +82,9 @@ pub struct Disk {
     /// On Linux, whether it has a letter's tag, which one with a name too was left by a rename that was
     /// cut off.
     pub has_letter_tag: bool,
+    /// Both EC2 filter fields and the disk name were present and unambiguous.
+    /// A kept volume needs positive proof even outside a snapshot restore.
+    pub verified_tags: bool,
     /// On Linux, the name that a rename was giving it when it stopped, whether or not the host did it.
     pub new_name: Option<String>,
     pub gib: i64,
@@ -482,7 +485,15 @@ fn read_disks(
         {
             return Err(missing("unambiguous data disk tags and attachment"));
         }
+        let verified_tags = tag_values(volume, PROJECT_TAG).eq([key.project.as_str()])
+            && tag_values(volume, PLATFORM_TAG).eq([key.platform.as_str()])
+            && tag_values(volume, if linux { NAME_TAG } else { LETTER_TAG }).eq([name.as_str()])
+            && tag(volume, if linux { LETTER_TAG } else { NAME_TAG }).is_none()
+            && tag(volume, NEW_NAME_TAG).is_none()
+            && tag_values(volume, RESTORE_TAG).count() <= 1
+            && volume.pointer("/Attachments/1").is_none();
         disks.push(Disk {
+            verified_tags,
             id: id.to_string(),
             name,
             has_letter_tag: linux && tag(volume, LETTER_TAG).is_some(),
@@ -939,7 +950,7 @@ impl HostDisks<'_> {
         if let Some(id) = original
             && !found
                 .as_ref()
-                .is_some_and(|d| d.id == id && d.new_name.is_none())
+                .is_some_and(|d| d.id == id && d.verified_tags && d.new_name.is_none())
         {
             return Err(
                 not_reached("agentspace: The original disk is no longer visible.".into()).into(),
@@ -997,7 +1008,7 @@ impl HostDisks<'_> {
             request.check(&disk)?;
         }
         let status = if let Some(id) = original {
-            if disk.id != id || disk.new_name.is_some() {
+            if disk.id != id || !disk.verified_tags || disk.new_name.is_some() {
                 return Err(not_reached(
                     "agentspace: The original disk changed during its return.".into(),
                 )

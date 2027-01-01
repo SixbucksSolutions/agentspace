@@ -77,7 +77,7 @@ pub fn bring_back(
         let existing = there.iter().find(|d| &d.name == name);
         let mut gib = i32::try_from(last.gib).map_err(|_| uncertain())?;
         if let Some(disk) = existing {
-            if disk.new_name.is_some() || disk.gib < last.gib {
+            if !disk.verified_tags || disk.new_name.is_some() || disk.gib < last.gib {
                 return Err(uncertain());
             }
             gib = i32::try_from(disk.gib).map_err(|_| uncertain())?;

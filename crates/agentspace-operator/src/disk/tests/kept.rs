@@ -125,6 +125,26 @@ impl<'a> Saved<'a> {
 
 impl Aws for Saved<'_> {
     fn call(&self, call: &Call) -> Result<Value, AwsError> {
+        if call.operation == "describe-volumes" {
+            let mut answer = self.world.ec2.call(call)?;
+            for v in answer["Volumes"].as_array_mut().unwrap() {
+                v["CreateTime"] = json!("2026-09-01T01:02:00Z");
+            }
+            return Ok(answer);
+        }
+        if call.operation == "describe-stacks" {
+            return Ok(
+                json!({"Stacks":[{"StackStatus":"CREATE_COMPLETE","Outputs":[{"OutputKey":"InstanceId","OutputValue":INSTANCE}]}]}),
+            );
+        }
+        if call.operation == "describe-instances" {
+            return Ok(json!({"Reservations":[{"Instances":[{
+                "InstanceId":INSTANCE,"State":{"Name":*self.world.ec2.instance_state.borrow()},
+                "LaunchTime":"2026-09-01T01:02:00Z", "RootDeviceName":"root",
+                "Placement":{"AvailabilityZone":ZONE},
+                "BlockDeviceMappings":[{"DeviceName":"root","Ebs":{"VolumeId":"vol-a123b456"}}]
+            }]}]}));
+        }
         if call.operation == "describe-snapshots" {
             assert!(call.service == "ec2" && call.region == REGION && call.output == Output::Json);
             assert!(
@@ -367,7 +387,10 @@ fn rename_waits_for_one_latest_complete_generation_with_no_volume() {
 
 #[test]
 fn a_volume_outlives_every_generation_during_an_explicit_remove() {
-    let world = World::windows("remove-generation", vec![vol(VOLUME, "D", 64)]);
+    let world = World::windows(
+        "remove-generation",
+        vec![vol(VOLUME, "D", 64).tagged("agentspace-platform", PLATFORM)],
+    );
     *world.ec2.instance_state.borrow_mut() = "stopped".into();
     let aws = Saved::new(
         &world,

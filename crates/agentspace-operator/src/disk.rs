@@ -110,6 +110,18 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
                         label(name)
                     )));
                 }
+                if saved.iter().any(|s| s.name == *name) {
+                    let Some(disk) = disks.one_of(volumes, name)?.filter(|d| d.verified_tags)
+                    else {
+                        return Err(fail(format!(
+                            "agentspace: Cannot verify the volume of kept disk {}.",
+                            label(name)
+                        )));
+                    };
+                    return disks
+                        .make_or_raise_existing(&mut instance, &Asked { name, gib: *gib }, &disk.id)
+                        .map_err(|e| e.failure);
+                }
                 if volumes.len() + away.len() >= 4
                     && !volumes
                         .iter()
@@ -133,6 +145,23 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
     }
 }
 
+fn end_target<'a>(
+    parts: &'a Parts,
+    host: &'a HostRef,
+    state_dir: &'a std::path::Path,
+) -> disks_end::Host<'a> {
+    disks_end::Host {
+        aws: parts.aws,
+        key: &host.key,
+        region: &host.region,
+        stack: &host.stack,
+        home: &parts.ctx.home,
+        state_dir,
+        now: crate::status::unix_seconds(parts.clock.utc_now()),
+        aws_time: &disks_end::ec2_time,
+    }
+}
+
 /// D266 P1. Until the lease reader is wired in, no hold can authorize a deletion.
 /// An absent lock is harmless for a dry run with no hold. It MUST NOT create one.
 fn end(parts: &Parts, host: &HostRef, dry_run: bool) -> Result<(), Failure> {
@@ -149,16 +178,7 @@ fn end(parts: &Parts, host: &HostRef, dry_run: bool) -> Result<(), Failure> {
         Some(take_run_lock(home, key, "no disk was changed")?)
     };
     let state_dir = parts.reach.lease_state_dir(parts.ctx);
-    let target = disks_end::Host {
-        aws: parts.aws,
-        key,
-        region: &host.region,
-        stack: &host.stack,
-        home,
-        state_dir: &state_dir,
-        now: crate::status::unix_seconds(parts.clock.utc_now()),
-        aws_time: &disks_end::ec2_time,
-    };
+    let target = end_target(parts, host, &state_dir);
     let keep = Default::default();
     let mode = if dry_run { Mode::DryRun } else { Mode::Real };
     let report = disks_end::end(&target, End::Never, &keep, mode)?;
@@ -417,16 +437,9 @@ fn rename(
 /// A snapshot has no host step to release its files. A machine starting or
 /// running may already be bringing the disk back, so only a stopped or gone
 /// machine allows a change of a put-away disk.
-fn check_put_away(parts: &Parts, host: &HostRef, disks: &HostDisks) -> Result<(), Failure> {
-    let state = own_state(parts, host, disks)?;
-    may_change(parts, host, state.as_deref())?;
-    if state.as_deref().is_some_and(|s| s != "stopped") {
-        return Err(fail(format!(
-            "agentspace: Host '{}' is not stopped, so its put-away disks were not changed.",
-            host.host_name()
-        )));
-    }
-    Ok(())
+fn check_put_away(parts: &Parts, host: &HostRef, disk: Option<&Disk>) -> Result<(), Failure> {
+    let state_dir = parts.reach.lease_state_dir(parts.ctx);
+    disks_end::check_stopped(&end_target(parts, host, &state_dir), disk)
 }
 
 fn snapshot_changes_allowed() -> Result<(), Failure> {
@@ -507,7 +520,7 @@ fn rename_saved(
         )));
     }
     snapshot_changes_allowed()?;
-    check_put_away(parts, host, disks)?;
+    check_put_away(parts, host, None)?;
     delete_saved(disks, older)?;
     disks
         .change(
@@ -551,21 +564,23 @@ fn remove(
                 "agentspace: A disk is being renamed to {label}, so nothing was removed."
             )));
         }
+        if host.key.platform != WINDOWS_AMD64 && !discard_work {
+            return Err(fail(format!(
+                "agentspace: Disk {label} of '{name}' has a kept snapshot and cannot be checked for work. Give -DiscardWork to delete it with no look."
+            )));
+        }
+        let volume = disks.one_of(volumes, which)?;
+        check_put_away(parts, host, volume.as_ref())?;
+        if let Some(disk) = volume {
+            return delete(disks, &disk, &saved, AGAIN);
+        }
+        delete_saved(disks, &saved)?;
+        parts
+            .say
+            .progress(&format!("Disk {label} of '{name}' is gone."), None);
+        return Ok(());
     }
     let Some(disk) = disks.one_of(volumes, which)? else {
-        if !saved.is_empty() {
-            if host.key.platform != WINDOWS_AMD64 && !discard_work {
-                return Err(fail(format!(
-                    "agentspace: Disk {label} of '{name}' is put away and cannot be checked for work. Take a lease first or give -DiscardWork to delete it with no look."
-                )));
-            }
-            check_put_away(parts, host, disks)?;
-            delete_saved(disks, &saved)?;
-            parts
-                .say
-                .progress(&format!("Disk {label} of '{name}' is gone."), None);
-            return Ok(());
-        }
         parts.say.progress(
             &format!("Host '{name}' has no disk {label}; there is nothing to remove."),
             None,
@@ -575,11 +590,11 @@ fn remove(
     if host.key.platform != WINDOWS_AMD64 {
         let_go_on_linux(parts, host, disks, &disk, discard_work)?;
         if discard_work {
-            return delete(disks, &disk, &saved, AGAIN);
+            return delete(disks, &disk, &[], AGAIN);
         }
         // The host has looked, and has let go: what it looked at cannot be looked at again, so the same
         // command would be refused, and no line may say that it goes on.
-        return delete(disks, &disk, &saved, "").map_err(|cause| {
+        return delete(disks, &disk, &[], "").map_err(|cause| {
             parts.report.failure(&cause);
             Failure {
                 message: format!(
@@ -616,7 +631,7 @@ fn remove(
             });
         }
     }
-    delete(disks, &disk, &saved, AGAIN)
+    delete(disks, &disk, &[], AGAIN)
 }
 
 /// The refusal of a disk that another instance has, which runs or is about to.
