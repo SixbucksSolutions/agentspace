@@ -13,6 +13,18 @@ use super::{Check, Host, Pause};
 
 const UNCERTAIN: Pause = Pause::Held("The host's kept snapshots could not be verified.");
 
+/// The tag comes from the stopped observation before create-snapshot.
+/// A missing tag on a machine needs independent proof from its stop time.
+/// A save made with no machine can be reused while it is still gone.
+pub(super) fn same_launch(saved: &Snapshot, machine: Option<&Machine>) -> bool {
+    match (saved.launch.as_deref(), machine) {
+        (Some(witness), Some(current)) => witness == current.launch,
+        (None, Some(current)) => current.since.is_some(),
+        (Some(_), None) => false,
+        (None, None) => true,
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Disk {
     pub volume: Option<Volume>,
@@ -54,13 +66,6 @@ impl Disk {
                 "A name to keep belongs only to a newer volume.",
             ));
         }
-        if retain
-            && self.before(due)
-            && self.volume.is_some()
-            && machine.is_some_and(|m| m.since.is_none())
-        {
-            return Err(Pause::Held("The machine's stop time is unknown."));
-        }
         for saved in &self.copies {
             // A different volume at this name is a successor only if
             // AWS links it to a completed copy of that source.
@@ -90,9 +95,10 @@ impl Disk {
                     && (saved.volume != volume.id
                         || saved.gib != volume.gib
                         || saved.started < volume.created
-                        || machine
-                            .and_then(|m| m.since)
-                            .is_some_and(|stop| saved.started <= stop))
+                        || (same_launch(saved, machine)
+                            && machine
+                                .and_then(|m| m.since)
+                                .is_some_and(|stop| saved.started <= stop)))
                 {
                     return Err(Pause::Held(
                         "A snapshot does not match the stopped host's volume.",

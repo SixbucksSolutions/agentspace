@@ -8504,7 +8504,13 @@ the end it is applying. A boot volume is never a data disk.
 
 For a disk to keep, `ec2 create-snapshot` sets the project, platform and applicable host
 tags together with `agentspace-kept` (name or capital letter), `agentspace-kept-volume`
-(source volume) and `agentspace-kept-end` (UTC to the second). It MUST NOT set
+(source volume) and `agentspace-kept-end` (UTC to the second). If the machine exists,
+the request MUST include `agentspace-kept-launch`, the exact EC2 `LaunchTime` from
+the read that showed it stopped. A later read MUST match that launch, even when
+`StateTransitionReason` is empty. After a restart the engine requests another snapshot
+and MUST keep the old one until its replacement is complete. When the stop time is
+available the snapshot MUST also have started later. For a snapshot without the tag
+on an existing machine, that stop time is the only proof. The request MUST NOT set
 `agentspace-copy`. A later pass MUST see a completed snapshot of that volume and size,
 made for this end after the host stopped, before removing an older generation or the
 source. A failed snapshot cannot replace either. An unkept disk loses its snapshots and

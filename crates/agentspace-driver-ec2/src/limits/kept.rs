@@ -18,6 +18,8 @@ pub struct Snapshot {
     pub gib: i64,
     pub end: i64,
     pub started: i64,
+    /// The exact LaunchTime that accompanied the stopped observation.
+    pub launch: Option<String>,
     pub state: String,
 }
 
@@ -90,6 +92,12 @@ fn parse(row: &Value, project: &str) -> Option<(HostKey, Snapshot)> {
     check_disk_gib(platform, gib).ok()?;
     let end = agentspace_state::parse_time(tags.get("agentspace-kept-end")?)?;
     let started = aws_time(row["StartTime"].as_str()?)?;
+    let launch = tags.get("agentspace-kept-launch").copied();
+    if let Some(time) = launch
+        && (time.len() > 64 || aws_time(time)? >= started)
+    {
+        return None;
+    }
     let state = row["State"].as_str()?;
     // The release time comes from the laptop, whereas StartTime comes
     // from EC2. Only EC2 times can establish the order of stop and save.
@@ -105,6 +113,7 @@ fn parse(row: &Value, project: &str) -> Option<(HostKey, Snapshot)> {
             gib: gib.into(),
             end,
             started,
+            launch: launch.map(str::to_owned),
             state: state.into(),
         },
     ))

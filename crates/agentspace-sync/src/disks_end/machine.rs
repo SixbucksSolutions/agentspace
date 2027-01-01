@@ -19,6 +19,7 @@ pub(super) struct Machine {
     pub root: String,
     pub devices: BTreeMap<String, String>,
     pub since: Option<i64>,
+    pub launch: String,
 }
 
 pub(super) fn valid_id(text: &str, prefix: &str) -> bool {
@@ -150,9 +151,10 @@ fn read_machine(instance: &Value, id: &str) -> Option<Machine> {
     if devices.contains_key(&root) {
         return None;
     }
-    let launched = aws_time(instance["LaunchTime"].as_str()?)?;
-    // LaunchTime cannot prove when the machine stopped writing. An
-    // unknown stop still allows an explicit discard, never a replacement.
+    // The tag preserves fractions exactly, even across starts in one second.
+    let launch = instance["LaunchTime"].as_str().filter(|t| t.len() <= 64)?;
+    let launched = aws_time(launch)?;
+    // A shutdown from inside the guest can leave no reason at all.
     let since = match &instance["StateTransitionReason"] {
         Value::Null => None,
         Value::String(s) if s.is_empty() => None,
@@ -172,5 +174,6 @@ fn read_machine(instance: &Value, id: &str) -> Option<Machine> {
         root,
         devices,
         since,
+        launch: launch.to_owned(),
     })
 }

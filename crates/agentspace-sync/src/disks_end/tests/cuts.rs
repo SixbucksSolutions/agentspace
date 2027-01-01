@@ -70,6 +70,7 @@ impl World {
                 disk["Tags"][3]["Value"].as_str().unwrap(),
             ),
             ("agentspace-kept-volume", id),
+            ("agentspace-kept-launch", self.launch),
             ("agentspace-kept-end", END_TEXT),
         ] {
             assert!(has(&row, key, value), "Snapshot missing {key}");
@@ -360,35 +361,25 @@ fn a_siblings_snapshot_has_the_same_volume_as_our_disk() {
     );
 }
 
-struct AmbiguousStop<'a>(&'a World, bool);
-impl Aws for AmbiguousStop<'_> {
-    fn call(&self, c: &Call) -> Result<Value, AwsError> {
-        let mut result = self.0.call(c)?;
-        if c.operation == "describe-instances" {
-            let instance = &mut result["Reservations"][0]["Instances"][0];
-            instance["StateTransitionReason"] = json!("");
-            if self.1 {
-                instance["LaunchTime"] = json!("2026-01-01T00:00:01.900Z");
-            }
-        }
-        Ok(result)
-    }
-}
 fn stale_copy(restarted: bool) {
     let mut w = World::linux();
     w.step();
     let saved = &mut w.snapshots.get_mut()[0];
     saved["State"] = json!("completed");
     saved["StartTime"] = json!("2026-01-01T00:00:01.100Z");
+    // A legacy snapshot carries no observation of a stopped launch.
+    if !restarted {
+        saved["Tags"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|t| t["Key"] != "agentspace-kept-launch");
+    }
     // The fixture's machine really stopped at END + 5 seconds.
-    let ambiguous = AmbiguousStop(&w, restarted);
-    let time = |_: &str| Some(NOW);
-    let host = Host {
-        aws: &ambiguous,
-        ..w.host(&time)
-    };
-    let _ = end(&host, End::Released(END), &names(&[SOURCE]), Mode::Real)
-        .unwrap_or_else(|_| panic!("No report"));
+    w.transition = "";
+    if restarted {
+        w.launch = "2026-01-01T00:00:01.900Z";
+    }
+    w.step();
     assert!(
         w.volumes.borrow()[0]["State"] == "available",
         "A snapshot predating stop displaced the source"
@@ -422,4 +413,75 @@ fn the_same_second_as_stop_is_not_proof_of_a_later_snapshot() {
     row["State"] = json!("completed");
     row["StartTime"] = json!("2026-01-01T00:00:05Z");
     assert!(w.step()["state"] == "held");
+}
+
+#[test]
+fn a_guest_shutdown_with_no_reason_keeps_the_disk() {
+    let mut w = World::linux();
+    w.transition = "";
+    w.launch = "2025-12-31T00:00:00.123456+00:00";
+    w.finish();
+    assert!(has(
+        &w.snapshots.borrow()[0],
+        "agentspace-kept-launch",
+        w.launch
+    ));
+}
+
+#[test]
+fn a_start_between_passes_invalidates_completed_and_pending_saves() {
+    for state in ["completed", "pending"] {
+        let mut w = World::linux();
+        w.transition = "";
+        w.launch = "2025-12-31T00:00:00.001Z";
+        w.step();
+        w.snapshots.get_mut()[0]["State"] = json!(state);
+        w.launch = "2025-12-31T00:00:00.002Z";
+        assert!(w.step()["state"] == "waiting");
+        assert!(w.volumes.borrow()[0]["State"] == "available");
+        assert_eq!(w.snapshots.borrow().len(), 2);
+        assert!(w.step()["state"] == "waiting");
+        assert_eq!(w.snapshots.borrow().len(), 2);
+        w.snapshots.get_mut()[1]["State"] = json!("completed");
+        w.finish();
+        assert!(has(
+            &w.snapshots.borrow()[0],
+            "agentspace-kept-launch",
+            w.launch
+        ));
+    }
+}
+
+#[test]
+fn a_stale_save_from_before_the_current_stop_is_replaced() {
+    let mut w = World::linux();
+    w.step();
+    w.snapshots.get_mut()[0]["State"] = json!("completed");
+    w.snapshots.get_mut()[0]["StartTime"] = json!("2026-01-01T00:00:01Z");
+    w.launch = "2026-01-01T00:00:02Z";
+    assert!(w.step()["state"] == "waiting");
+    assert_eq!(w.snapshots.borrow().len(), 2);
+    w.finish();
+}
+
+#[test]
+fn a_legacy_save_uses_a_known_stop_and_an_invalid_tag_is_not_a_legacy_save() {
+    for legacy in [true, false] {
+        let mut w = World::linux();
+        w.step();
+        let row = &mut w.snapshots.get_mut()[0];
+        row["State"] = json!("completed");
+        let tags = row["Tags"].as_array_mut().unwrap();
+        if legacy {
+            tags.retain(|tag| tag["Key"] != "agentspace-kept-launch");
+            assert!(w.step()["state"] == "done");
+        } else {
+            let tag = tags
+                .iter_mut()
+                .find(|t| t["Key"] == "agentspace-kept-launch")
+                .unwrap();
+            tag["Value"] = json!("Unreadable");
+            assert!(w.step()["state"] == "held");
+        }
+    }
 }
