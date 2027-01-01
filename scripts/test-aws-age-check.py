@@ -1468,8 +1468,11 @@ class StandIn:
         return self.state["volumes"][key]
 
     def do_ec2_describe_volume_status(self, region, one, options):
+        # A stack owns its boot disk. Only independent disks are in volumes.
+        roots = {instance["root"] for instance in self.here("instances").values()}
         for key in options["volume-ids"]:
-            self.volume(key, "describe-volume-status")
+            if key not in roots:
+                self.volume(key, "describe-volume-status")
         return {"VolumeStatuses": [{"VolumeId": key} for key in options["volume-ids"]]}
 
     def do_ec2_describe_volumes(self, region, one, options):
