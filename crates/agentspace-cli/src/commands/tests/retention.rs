@@ -405,13 +405,19 @@ fn creation_release_and_both_sides_of_resize_use_the_locked_clock() {
     terms(&env, true);
     let dir = env.state_dir();
     let clock = || {
-        let file = std::fs::OpenOptions::new()
+        let file = match std::fs::OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
             .open(dir.join("leases.lock"))
-            .unwrap();
+        {
+            Ok(file) => file,
+            // Windows holds the lock by denying other opens. On Unix the
+            // open succeeds and the nonblocking lock below detects it.
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)) => return NOW,
+            Err(_) => panic!("Cannot open the lease lock"),
+        };
         match file.try_lock() {
             Ok(()) => NOW - 100,
             Err(std::fs::TryLockError::WouldBlock) => NOW,
