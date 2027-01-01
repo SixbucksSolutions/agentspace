@@ -397,6 +397,59 @@ class Checks(unittest.TestCase):
                         if not bad and part == "doubts":
                             self.assertEqual(t.seen[-3:], ["truncated", "missing", "outage"])
 
+    def test_lock_retries_are_bounded_and_exact(self):
+        code = program()
+        with tempfile.TemporaryDirectory() as root:
+            fake = StandIn(Path(root), code, "")
+            self.assertTrue(fake.rehearse(ARM, "unready"))
+            busy = (1, "", code.BUSY + "\r\n")
+            ok = (0, "", "")
+            with patch.object(fake.t, "operation", side_effect=[busy, busy, ok]) as call:
+                fake.t.end()
+                self.assertEqual(call.call_count, 3)
+            for response in (
+                (1, "", code.BUSY + "\nExtra"),
+                (1, "", "Nothing was ended: The host's machine is not stopped."),
+                (2, "", code.BUSY),
+                (1, code.BUSY, ""),
+                (1, "", code.BUSY + " "),
+            ):
+                with patch.object(fake.t, "operation", return_value=response) as call, self.assertRaises(code.Failed):
+                    try:
+                        fake.t.end()
+                    finally:
+                        self.assertEqual(call.call_count, 1)
+            start = fake.time()
+            with (
+                patch.object(fake.t, "operation", return_value=busy),
+                self.assertRaisesRegex(code.Failed, "lock is busy"),
+            ):
+                fake.t.end()
+            self.assertTrue(176 <= fake.time() - start <= 180)
+
+    def test_failure_details_do_not_relay_private_text(self):
+        code = program()
+        secret = "Private text"
+        self.assertEqual(code.detail(code.BUSY), code.BUSY)
+        self.assertEqual(code.detail('{"code":"invalid_value","message":"Private text"}'), "Error code invalid_value")
+        for line in (secret, "Nothing was ended: " + secret, '{"code":"Private text"}', '{"code":[]}', "{"):
+            self.assertNotIn(secret, code.detail(line))
+        self.assertIn("guard", code.detail("agentspace: 1 of 1 hosts failed."))
+        with tempfile.TemporaryDirectory() as root:
+            fake = StandIn(Path(root), code, "")
+            self.assertTrue(fake.rehearse(ARM, "unready"))
+            with (
+                patch.object(code.new, "run", return_value=(1, "", code.BUSY)),
+                self.assertRaisesRegex(code.Failed, "Guard failed.*lock is busy"),
+            ):
+                fake.t.tick()
+            response = (2, "", '{"code":"usage","message":"Private text"}')
+            with (
+                patch.object(fake.t, "words", return_value=response),
+                self.assertRaisesRegex(code.Failed, "Release lease failed.*Error code usage"),
+            ):
+                fake.t.release(next(iter(fake.leases)))
+
     def test_broken_ssh_is_not_a_guest_shutdown(self):
         for platform in (ARM, WIN):
             with self.subTest(platform=platform), tempfile.TemporaryDirectory() as root:

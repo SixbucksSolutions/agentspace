@@ -48,6 +48,81 @@ GONE = ("deleting", "deleted")
 type Inventory = dict[str, Doc]
 
 
+BUSY = "Nothing was ended: the host's provisioning lock is busy or unreadable."
+# Only complete, fixed messages from the disk engine and codes from the
+# error schema can leave the private home. Never copy the command's text.
+END_REASONS = {
+    BUSY,
+    "Nothing was ended: A failed snapshot has no complete replacement.",
+    "Nothing was ended: A kept disk has no volume or complete snapshot of its latest hold.",
+    "Nothing was ended: A kept snapshot may belong to a later hold.",
+    "Nothing was ended: A name to keep belongs only to a newer volume.",
+    "Nothing was ended: A name to keep has no disk or snapshot on this host.",
+    "Nothing was ended: A snapshot does not match the stopped host's volume.",
+    "Nothing was ended: A snapshot records a later machine launch.",
+    "Nothing was ended: A volume's attachment does not identify this host's data disk.",
+    "Nothing was ended: A volume's tags do not identify a single data disk.",
+    "Nothing was ended: An EC2 disk change could not be confirmed.",
+    "Nothing was ended: The disk did not come from its kept snapshot.",
+    "Nothing was ended: The disk end is uncertain.",
+    "Nothing was ended: The disk has no stopped machine.",
+    "Nothing was ended: The host's kept snapshots could not be verified.",
+    "Nothing was ended: The host's machine could not be verified.",
+    "Nothing was ended: The host's machine is not stopped.",
+    "Nothing was ended: The host's stack could not be verified.",
+    "Nothing was ended: The host's stack or region is uncertain.",
+    "Nothing was ended: The host's volumes could not be verified.",
+    "Nothing was ended: The machine changed during the disk checks.",
+    "Nothing was ended: The machine is unknown.",
+    "Nothing was ended: The names to keep disagree with a snapshot of this hold.",
+    "Nothing was ended: The second clock could not be read.",
+    "Nothing was ended: The two clocks are more than five minutes apart.",
+    "Nothing was ended: Two volumes have the same disk name.",
+    "Nothing was ended: the host record changed or could not be read.",
+    "Nothing was ended: the lease file could not be read whole.",
+    "Nothing was ended: the lease lock is missing.",
+    "Nothing was ended: the previous hold is still ending.",
+    "Nothing was ended: the provisioning lock is missing.",
+    "Nothing was ended: the time could not be read.",
+}
+ERROR_CODES = {
+    "internal",
+    "usage",
+    "invalid_value",
+    "out_of_range",
+    "not_found",
+    "invalid_state",
+    "sign_in_expired",
+    "unknown_project",
+    "over_limit",
+    "not_allowed",
+    "cannot_resize",
+}
+
+
+def detail(stderr: str) -> str:
+    for line in reversed(stderr.splitlines()):
+        if line in END_REASONS:
+            return line
+        if line.startswith("{"):
+            try:
+                doc: Doc = json.loads(line)
+            except ValueError, RecursionError:
+                continue
+            code = doc.get("code") if type(doc) is dict else None
+            if isinstance(code, str) and code in ERROR_CODES:
+                return f"Error code {code}"
+    for fragment, explanation in (
+        ("Cannot write the guard's log", "Guard log write failed"),
+        ("The lease state file", "Lease state read failed"),
+        ("1 of 1 hosts failed.", "The guard reported one failed host"),
+        ("Nothing was ended:", "Unrecognized disk refusal"),
+    ):
+        if fragment in stderr:
+            return explanation
+    return "No recognized diagnostic" if stderr.strip() else "No diagnostic"
+
+
 def stamp(value: str) -> float:
     require(value.endswith("Z"), "No UTC timestamp")
     return datetime.datetime.strptime(value, "%Y-%m-%dT%H:%M:%S%z").timestamp()
@@ -196,8 +271,10 @@ class Trial(Group):
             and self.env["AGENTSPACE_STATE_DIR"] == str(self.home / ".agentspace"),
             "Guard needs the reservation's own home and a single host",
         )
-        code, _, _ = new.run([self.bin / "agentspace-operator.exe", "guard"], env=self.env, cwd=self.home, seconds=300)
-        require(code == 0, f"Guard failed with exit {code}")
+        code, _, err = new.run(
+            [self.bin / "agentspace-operator.exe", "guard"], env=self.env, cwd=self.home, seconds=300
+        )
+        require(code == 0, f"Guard failed with exit {code}. {detail(err)}")
 
     def words(self, *args: str, idle: bool = False) -> lab.Result:
         self.target()
@@ -258,8 +335,8 @@ class Trial(Group):
         self.verified()
         self.lease(identity)
         reply = self.words("lease", "release", identity, *extra, idle=idle)
-        if extra:
-            require(reply[0] == 0, f"Release {extra[0]} failed with exit {reply[0]}")
+        label = extra[0] if extra else "lease"
+        require(reply[0] == 0, f"Release {label} failed with exit {reply[0]}. {detail(reply[2])}")
         doc = answer(reply)
         require(doc["id"] == identity and doc["state"] == "released", "Lease not released")
         row = self.lease(identity)
@@ -280,8 +357,22 @@ class Trial(Group):
         )
 
     def end(self) -> None:
-        status, _, _ = self.operation("disk", "-End")
-        require(status == 0, f"Disk end failed with exit {status}")
+        # A detached down -Unleased may still own provision.lock after
+        # EC2 reports stopped. Retry only the exact lock refusal.
+        deadline = time.monotonic() + 180
+        retries = 0
+        while True:
+            status, _, err = self.operation("disk", "-End")
+            if status == 0:
+                if retries:
+                    new.say(f"Disk end on {self.name} succeeded after {retries} lock retries")
+                return
+            if status != 1 or err.splitlines() != [BUSY] or time.monotonic() + 2 >= deadline:
+                raise Failed(f"Disk end failed with exit {status}. {detail(err)}")
+            if not retries:
+                new.say(f"Retrying disk end on {self.name}. {BUSY}")
+            retries += 1
+            time.sleep(2)
 
     def seed(self, *, two: bool = False, ttl: str = "2h", old: bool = False) -> Any:
         names = (self.first, self.second) if two else (self.first,)
@@ -385,7 +476,8 @@ class Trial(Group):
         for row in self.leases():
             require(self._lease(row) is item, "Unexpected lease at cleanup")
             if row["state"] in ("ready", "pending"):
-                require(self.cli("lease", "release", row["id"])[0] == 0, "Cleanup release failed")
+                status, _, err = self.cli("lease", "release", row["id"])
+                require(status == 0, f"Cleanup release failed with exit {status}. {detail(err)}")
         row = self._verify(item)
         if row:
             if row.get("instance_id"):
@@ -578,7 +670,7 @@ def refusal(t: Trial, lease: Any) -> None:
     before = t.lease(lease.identity)
     status, _, err = t.words("lease", "release", lease.identity, "--retain-data-dir", t.second)
     listed = re.search(r"(?<![\w-])" + re.escape(t.first) + r"(?![\w-])", err)
-    require(status == 2 and listed, f"Wrong disk name did not give the disk list, exit {status}")
+    require(status == 2 and listed, f"Wrong disk name did not give the disk list, exit {status}. {detail(err)}")
     require(t.lease(lease.identity) == before, "Typo changed the lease")
     t.intact()
 
@@ -593,7 +685,7 @@ def interrupted_release(t: Trial, *, keep: bool) -> None:
 
 
 def held(t: Trial, status: int | None, err: str, reason: str) -> None:
-    require(status == 1 and err.strip().startswith("Nothing was ended: "), "Missing refusal")
+    require(status == 1 and err.strip().startswith("Nothing was ended: "), f"Missing refusal. {detail(err)}")
     path = t.state / "hosts" / t.target().target.key / "disks-end.json"
     record = json.loads(path.read_bytes())
     require(record["state"] == "held" and record["why"] == reason, "Wrong reason for preserving disk")
@@ -628,7 +720,7 @@ def doubts(t: Trial) -> None:
                 status == 1
                 and err.strip() == "Nothing was ended: the lease file could not be read whole."
                 and not marker.exists(),
-                "Did not refuse the truncated lease file before AWS",
+                f"Did not refuse the truncated lease file before AWS. {detail(err)}",
             )
         else:
             held(t, status, err, "A name to keep has no disk or snapshot on this host.")
@@ -833,7 +925,7 @@ def real(programs: Path) -> None:
         )
         new.say(
             f"Dry run {target} {platform} — exit {code}, {max(0, len(lines) - 1)} disk lines, "
-            + ("safe" if ok else "unsafe or unreadable")
+            + ("safe" if ok else f"unsafe or unreadable. {detail(err)}")
         )
         failures += int(not ok)
     require(names() == targets, "Host registry changed during the dry run")
