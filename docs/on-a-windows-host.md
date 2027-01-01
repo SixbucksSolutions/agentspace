@@ -161,6 +161,10 @@ viewer only. A first approval through `-Join` has not been verified.
 | `D:` through `G:` | Up to four managed data disks for checkouts, builds, tools and data | Files on each retained disk |
 | `S:` with `--ephemeral-local-nvme` | Disposable builds and caches | Nothing |
 
+After a day off, `C:` can be a snapshot. The next lease brings it back automatically.
+The [contract](using-agentspace.md#the-contract) gives the extra start time measured with
+and without a GPU. Only data disks take `--retain-data-dir`.
+
 A new host starts with 100 GiB on `C:`. Earlier hosts keep their original size. Two test hosts
 had about 73 GiB free without the GPU software and 63 GiB with it. Growing `C:` requires
 agentspace's keeper and Terry's word each time.

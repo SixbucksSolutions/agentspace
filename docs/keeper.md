@@ -3297,7 +3297,26 @@ follower reads the file.
 `<time> limit project=<name> request=<sequence> <member> asked=<value> limit=<value>`.
 It appears once per distinct excess until the limits change, without `begun` or `over`.
 
-**The guard writes two disk notices** (D265 H17). Each names the end in UTC to the second.
+**From v1.26 the guard reports a boot disk separately** (D268 J18). A step held or
+waiting for an hour gets a `boot-disk` notice. A host with nothing due gets none.
+The guard records [when the condition began](state.md#the-boot-disk-observation) across
+passes and writes `over` when it clears, with `The boot disk is no longer waiting.`
+
+```
+<time> boot-disk begun project=<project> host=<host name> reason=<reason>
+<time> boot-disk over project=<project> host=<host name> reason=<reason>
+```
+
+A lease waiting for the disk to come back still gets the usual `waiting` notice after
+15 minutes. Its [lease warning](lease-api.md#why-a-lease-stays-pending) can say
+`could not bring back its boot disk (boot-disk)`. The keeper SHOULD follow
+[the steps for a held host](operator.md#a-boot-disk-that-is-away).
+
+The keeper session MUST include boot snapshot sizes and ages in its weekly list of disks
+on stopped hosts. In `status -All`, the `Disk` line gives the snapshot's GiB and the local
+start time and date after `since`. The 24-hour wait before saving is separate from its age.
+
+**The guard writes two data disk notices** (D265 H17). Each names the end in UTC to the second.
 The guard reads back open notices under `guard.lock` on each pass. A moved end closes the old
 notice first. The watcher shows both words and both events.
 
@@ -3331,7 +3350,7 @@ notice first. The watcher shows both words and both events.
 - **An `over` line repeats the lease, project and host of its `begun` line**, whatever has changed since.
 - **A thing that has begun and is not over is not said again**, whatever its reason is by then. Once it is
   over it MAY begin again, with a new line.
-- **The lines hold a lease ID, unlike `idle.log`'s, and no path, alias or ID of AWS's.**
+- **The keeper's lease and host notices hold a lease ID, unlike `idle.log`'s, and no path, alias or ID of AWS's.**
 
 **The log is its own memory.** A new keeper reads it once and goes on from what has begun there and is not
 over, so a restart says nothing twice and an `over` still comes. A line that is not of the form is passed

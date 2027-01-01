@@ -42,7 +42,7 @@ cites as "architect, 2026-11-20, for v0.07-T01" are the facts D43 to D55 left op
 architect ruled on them for v0.07's first turn.
 
 **The guard (v0.08, D56 to D63).** A program of the operator stops each host that no live lease
-explains, and it keeps two files of its own, [The guard's files](#the-guards-files). The words it
+explains. [The guard's files](#the-guards-files) include its log, lock and boot disk timers. The words it
 uses for a project's leases are defined once, in
 [Live leases and the lease horizon](#live-leases-and-the-lease-horizon). Every name there is D63's.
 **The architect ruled on the dev lead's pins P1 to P4, P10 to P12 and P16 for v0.08-T01 on
@@ -280,7 +280,7 @@ starts; unset or empty means the default. What each means to the lease CLI is
 | Variable | Moves | Does not move |
 |---|---|---|
 | `USERPROFILE` | Everything on this page under `%USERPROFILE%`: `.agentspace` and all in it, and `.ssh`; and `.aws`, which the AWS CLI reads, and from #0297 until #0432 `.claude\projects`, which the keeper's idle backstop read ([Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)) | The checkout; `%LOCALAPPDATA%`; and where a program finds agentspace's other programs, which is its own folder ([operator.md](operator.md#how-each-program-finds-the-others)) |
-| `AGENTSPACE_STATE_DIR` | The lease state file and its lock, the release log ([The release log](#the-release-log); architect, 2026-11-21, for v0.08-T01), and every keeper file but the task's launcher program, the task launcher's error log included, as the task's logon environment sets it ([The keeper's logs](#the-keepers-logs)), and another host's holder record and holder log among them ([Another host's holder](#another-hosts-holder)); from #0297 `idle.log` and the `milestones\` folder with every copy in it ([The milestones copies](#the-milestones-copies)); from #0605 `sign-in-read.json` ([The record of the sign-in's read](#the-record-of-the-sign-ins-read)); from #0680 `attention.log` | The lease folders, the CA, every host's push stamp, the host registry and its lock, the guard's log and lock (D63), `start.log` ([The start log](#the-start-log)), the project list, every host's folder, agentspace's `known_hosts`, the retired instance-ID cache, the stack parameters file, the operator's folder, the install folder with the task's launcher in it, the prototype's `BoardHolderLauncher.exe`, and the project tooling, which stay under `%USERPROFILE%\.agentspace` |
+| `AGENTSPACE_STATE_DIR` | The lease state file and its lock, the release log ([The release log](#the-release-log); architect, 2026-11-21, for v0.08-T01), and every keeper file but the task's launcher program, the task launcher's error log included, as the task's logon environment sets it ([The keeper's logs](#the-keepers-logs)), and another host's holder record and holder log among them ([Another host's holder](#another-hosts-holder)); from #0297 `idle.log` and the `milestones\` folder with every copy in it ([The milestones copies](#the-milestones-copies)); from #0605 `sign-in-read.json` ([The record of the sign-in's read](#the-record-of-the-sign-ins-read)); from #0680 `attention.log`, and from v1.26 `boot-attention.json` and `boot-cursor` | The lease folders, the CA, every host's push stamp, the host registry and its lock, the guard's log and lock (D63), `start.log` ([The start log](#the-start-log)), the project list, every host's folder, agentspace's `known_hosts`, the retired instance-ID cache, the stack parameters file, the operator's folder, the install folder with the task's launcher in it, the prototype's `BoardHolderLauncher.exe`, and the project tooling, which stay under `%USERPROFILE%\.agentspace` |
 | `AGENTSPACE_SSH_DIR` | `config`, its backups, `agentspace.d` and the alias files, for `create` and `release`, and `config`, its backups and `agentspace.d` for the operator; a host's operator alias and its temporary file, for the operator's commands that write it ([A host's operator alias](#a-hosts-operator-alias)); and from v1.0-T00 a project's stable alias and its temporary file, for `create`, `renew`, `release` and a provisioning run's `place_pending` ([A project's stable alias](#a-projects-stable-alias); D118) | The user's `known_hosts`, agentspace's `known_hosts`, and the user's own key; ssh itself reads neither variable |
 | `LOCALAPPDATA` | The localswim receipt, which the operator reads ([Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)) | Anything agentspace writes |
 
@@ -648,10 +648,10 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | Path | What it is | Written by | Read by | Removed |
 |---|---|---|---|---|
 | `%USERPROFILE%\.agentspace\` | The agentspace folder (D21) | The first writer | Everything below | Never |
-| `<state folder>\leases.json` | [The lease state file](#the-lease-state-file) | `create`, `renew`, `release`; a provisioning run, through `place_pending`, which from v0.09 also writes a `pending` lease `unsatisfiable` (pin P1) | Every lease command; the keeper; the ProxyCommand; a provisioning run; the guard and `status -All`, read-only and without the lock (architect, 2026-11-21, for v0.08-T01, pin P18), and the guard from v1.20 once more under it, right before a stop; from v0.09 the EC2 driver's place, read-only under its caller's lock, and a provisioning run's deploy step, read-only under the lock, which it takes itself (architect, 2026-11-23, for v0.09-T01, pin P26); from v0.12-T06 `agentspace-operator retire`, read-only under the lock, which it takes itself (D104; [operator.md, retire](operator.md#retire), step 4); from v1.15 the naming of a host in the EC2 console, read-only and without the lock, by the lease CLI and by the operator (#0586; [What a label adds](#what-a-label-adds)) | Never |
+| `<state folder>\leases.json` | [The lease state file](#the-lease-state-file) | `create`, `renew`, `release`; a provisioning run, through `place_pending`, which from v0.09 also writes a `pending` lease `unsatisfiable` (pin P1) | Every lease command; the keeper; the ProxyCommand; a provisioning run; the guard and `status -All`, read-only and without the lock (architect, 2026-11-21, for v0.08-T01, pin P18), and the guard again under it before a stop, a data disk end or a boot disk step; from v0.09 the EC2 driver's place, read-only under its caller's lock, and a provisioning run's deploy step, read-only under the lock, which it takes itself (architect, 2026-11-23, for v0.09-T01, pin P26); from v0.12-T06 `agentspace-operator retire`, read-only under the lock, which it takes itself (D104; [operator.md, retire](operator.md#retire), step 4); from v1.15 the naming of a host in the EC2 console, read-only and without the lock, by the lease CLI and by the operator (#0586; [What a label adds](#what-a-label-adds)) | Never |
 | `<state folder>\leases.lock` | [The lease state lock](#the-lease-state-lock) | Every lease command that changes leases; a provisioning run, through `place_pending` and, from v0.09, at its deploy step (pin P26), and, from v1.15, in its GPU setup (#0550); from v0.12-T06 `retire`, for its read (D104) | None; it is held, not read | Never |
 | `<state folder>\leases.json.<hex>.tmp` | The state file's temporary file | The same | None | At once |
-| `<state folder>\release.log` | [The release log](#the-release-log) (D59, D63; pin P16; architect, 2026-11-21, for v0.08-T01) | The EC2 driver's `release`, from v1.08 `agentspace-operator down -Unleased` (D175 K14, #0478), and from v1.20 `agentspace-operator provision` once its run has ended (D252 A9, #0681); each appends to it through the driver's one writer, and nobody else writes it | People | Never |
+| `<state folder>\release.log` | [The release log](#the-release-log) (D59, D63; pin P16; architect, 2026-11-21, for v0.08-T01) | The EC2 driver's `release`, from v1.08 `agentspace-operator down -Unleased` (D175 K14, #0478), and from v1.20 `agentspace-operator provision` once its run has ended (D252 A9, #0681), plus data disk ends and boot disk steps through the driver's writer | People | Never |
 | `%USERPROFILE%\.agentspace\hosts.json` | [The host registry](#the-host-registry) (D45) | The driver, in `create` and in `get` through `check_pending`; `provision`, which from v0.10 also records `last_success_at` at the end of a run that succeeded (D77; architect, 2026-11-24, for v0.10-T01, pin P23); an operator command that caches a host's instance ID; every `deploy` that names or implies a host, `provision`'s deploy step included, which records `instance_type` (D67, D71); the ProxyCommand, only a missing `instance_id`; from v0.12-T06 `retire`, which removes a record's `instance_type` and then the record (D104) | The driver; the operator's commands; the ProxyCommand, without its lock but for that write; the keeper, read-only and without its lock; the guard, read-only and without its lock (architect, 2026-11-21, for v0.08-T01, pin P18). Never `list`, `renew` or `release` | Never; a record, by `retire` alone |
 | `%USERPROFILE%\.agentspace\hosts.lock` | [The host registry lock](#the-host-registry-lock) | Every writer of `hosts.json`; From v1.13 `agentspace project create` and from v1.24 `project limits` and from v1.25 `project disks`, for `projects.json` | None; it is held, not read | Never |
 | `%USERPROFILE%\.agentspace\hosts.json.<hex>.tmp` | The host registry's temporary file | The same | None | At once |
@@ -720,7 +720,8 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<state folder>\sign-in-read.json` | [The record of the sign-in's read](#the-record-of-the-sign-ins-read), from #0605 (D215 E1) | A keeper's read of the sign-in's end, which replaces it | A keeper | Never by agentspace |
 | `<state folder>\sign-in-read.json.<hex>.tmp` | Its temporary file | The keeper | None | At once |
 | `<state folder>\idle.log` | [The idle backstop's log](#the-keepers-logs), from #0297 (D130) | A keeper's idle backstop check, from #0605 its read of the sign-in's end, and from #0680 its looks at the waiting leases, which append to it, and nobody else | People, and the keeper session's follower ([docs/handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)) | Never |
-| `<state folder>\attention.log` | [The log of what needs a look](#the-keepers-logs), from #0680 (D252 A19) | A keeper's looks at the waiting leases and its idle backstop check, which append to it, and nobody else | A keeper, once for each of the two; people, and the keeper session's follower ([docs/handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)) | Never |
+| `<state folder>\boot-attention.json`, `<state folder>\boot-cursor` | [The boot disk timers and resume position](#the-boot-disk-observation) | The guard | The next guard pass | Replaced by the guard |
+| `<state folder>\attention.log` | [The log of what needs a look](#the-keepers-logs), from #0680 (D252 A19) | The keeper's waiting and idle checks, limit notices and the guard's disk notices | A keeper, once for each of the two; people, and the keeper session's follower ([docs/handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)) | Never |
 | `<state folder>\milestones\` | [The milestones copies](#the-milestones-copies)' folder, from #0297 (D130) | The first writer of a copy, which creates it | A keeper's idle backstop check listed it until #0432; nothing of agentspace's from it (D156 T10) | Never |
 | `<state folder>\milestones\<project>.json` | [A milestones copy](#the-milestones-copies): a verbatim copy of one project's `milestones.json` | agentspace's `scripts\report-milestones.ps1` for `agentspace.json`, at every pass; another project's keeper for its own | A keeper's idle backstop check, read-only, until #0432; nothing of agentspace's from it (D156 T10) | Never by agentspace |
 | `<state folder>\milestones\<project>.json.<hex>.tmp` | A copy's temporary file | Its writer | None | At once |
@@ -1026,8 +1027,8 @@ to find the type its project's leases need, and releases the lock before any cal
 replaces pin P13's read without the lock). Unlike the guard, it takes a missing file for no
 leases; like the guard, it MUST NOT take a file that is not valid, or that cannot be read, for no
 leases, and fails its step instead.
-**From v0.08 the guard and `status -All` read it too, read-only and without the lock** (the guard, from v1.20, once
-more under it before it stops a host: [operator.md, guard](operator.md#guard), step 6), as the
+**From v0.08 the guard and `status -All` read it too, read-only and without the lock** (the
+[guard](operator.md#guard) reads it again under the lock before a stop, a data disk end or a boot disk step), as the
 keeper does, to find which leases are live ([Live leases and the lease
 horizon](#live-leases-and-the-lease-horizon); architect, 2026-11-21, for v0.08-T01, pin P18).
 **The guard and `status -All` MUST NOT take a file that is not valid, or that cannot be read, for
@@ -3463,13 +3464,17 @@ owns the file as a file.
 - **From v1.20 `agentspace-operator provision` adds the same line, in the same three forms, once its run has ended** (D252
   A9, #0681; [operator.md, provision](operator.md#provision)), whether the run succeeded or failed: it makes the same stop,
   so that a host whose last lease was released during the run is not left running. For a host with no record it writes none.
+- **From v1.26 a boot disk step can append** `<time> host=<host name> boot-disk <action> gib=<n>`
+  with `saving`, `detached`, `away`, `back` or `cleaned`. The count is the provisioned GiB, even when
+  [status](operator.md#a-boot-disk-that-is-away) shows fewer GiB in the snapshot. A disk already
+  present produces no `back` line. A host's disk lines say nothing about a stop request.
 - **From v1.20 a release that could not delete the lease's files adds a line that says why** (#0681), after its walks'
   line: `<time> lease=<id> release failed reason=<message>`, `<message>` being the failure's own with the alias written
   `<alias>`. A release that failed and left no file of the lease's to name, such as one refused
   for another lease's alias file, adds none.
 - Plain `down`, `down -All` and a usage error of `-Unleased` write no line. **A run started with no
   `USERPROFILE` or no `SystemRoot` writes none either**: it fails before it knows its state folder.
-  **A `stop asked` with no `host=` line for that host near it means the stop did not finish.** The
+  **A `stop asked` with no `host=` stop result for that host near it means the stop did not finish.** The
   `host=` line usually comes after `stop asked` and can come just before it; when, and the rest of how
   to read the two, is [driver.md's](driver.md#the-last-releases-stop).
 - **Written by the EC2 driver's `release`, by `down -Unleased` and, from v1.20, by `provision`**, through one writer in the EC2
@@ -3610,10 +3615,22 @@ before its first AWS call, even if the attempt fails. A missing or unreadable re
 a changed machine or launch, or a clock that went backwards starts a new day at
 the next stopped observation. A manual put-away MAY skip the day alone.
 
+A stopped machine can have a `ready` record and no attached boot volume. Only
+[the matching snapshot](operator.md#a-boot-disk-that-is-away) accounts for that absence.
 The file MUST NOT identify a volume to attach or delete. Each pass reads the root
 mapping, the volumes and the host's own snapshots from AWS as needed. A cut can
 leave the recorded action behind the actual one. The next pass uses AWS's answer
 even then (D268 J7 to J10).
+
+The guard tracks [boot disk notices](keeper.md#the-attention-log) separately in
+`boot-attention.json` in the lease state folder. Under `guard.lock` it maps each full
+host name to the UTC time when a step first waited or was held. It clears the entry
+when that condition ends. A change of reason alone leaves the timer running.
+A missing file or malformed JSON starts the timers anew. A read error other than a missing file fails the pass.
+The guard also writes `boot-cursor` in the same folder if it reaches the 180-second
+limit for starting another step. This decimal registry index tells the next pass where
+to resume before wrapping around. A missing or unreadable index means zero.
+The guard replaces both files atomically. Neither authorizes a disk change.
 
 ### The operator's key and certificate
 
@@ -4106,6 +4123,7 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
 | `start-failed` | From v1.20: step 4, since AWS took the start of the host's machine while its stack waited for it, and the machine stopped again, or since AWS refused the one more start that the run asked for (D252 A6). It carries AWS's code. A shortage of machines is `no-capacity` |
 | `no-capacity` | From v1.15: step 4 or step 5, a quick start's included, since AWS has no host of the type free ([operator.md, No capacity](operator.md#no-capacity)), which wins over the step it ended |
 | `start` | Step 5 |
+| `boot-disk` | From v1.26, the run could not [bring back the boot disk](operator.md#a-boot-disk-that-is-away) or safely create a stack. It carries no details (D268 J11, J12) |
 | `disk-full` | From v1.25, the Linux set-up found no room for the login user on the boot disk (D265 H24) |
 | `sync` | Step 6 |
 | `bootstrap` | Step 7 |
@@ -4851,7 +4869,7 @@ once a holder it started there is gone ([keeper.md, The holder's log](keeper.md#
 | `board-holder-ssh.log.1` | The rotation | As above | Replaced by the next rotation |
 | `board-holder-launcher-errors.log` | The task's launcher, only when it refuses its arguments or cannot start the keeper | UTF-8 without a BOM, one line per entry, each ending in CR LF | Never removed |
 | `idle.log`, from #0297 | A keeper's idle backstop check, from #0605 its read of the sign-in's end, and from #0680 its looks at the waiting leases, never a pass or a one-pass run ([keeper.md, Its log](keeper.md#its-log), [The sign-in's end](keeper.md#the-sign-ins-end), [Waiting leases](keeper.md#waiting-leases); D130, pin P3) | UTF-8 without a BOM, one line per entry, each ending in LF, as [the guard's log](#the-guards-log) | Never rotated or removed by agentspace |
-| `attention.log`, from #0680 | A keeper's looks at the waiting leases and its idle backstop check, never a pass or a one-pass run ([keeper.md, The attention log](keeper.md#the-attention-log); D252 A19) | As `idle.log` | Never rotated or removed by agentspace |
+| `attention.log`, from #0680 | The keeper's waiting and idle checks, limit notices and the guard's disk notices ([keeper.md, The attention log](keeper.md#the-attention-log); D252 A19) | As `idle.log` | Never rotated or removed by agentspace |
 
 **`idle.log` is the guard's log's twin in bytes and sharing** (D130, pin P3), and differs from it
 only in where it is and who writes it:
@@ -4985,7 +5003,7 @@ and the install folder and its programs are
 
 ## The guard's files
 
-**The guard keeps two files of its own, `guard.log` and `guard.lock`, beside the host registry**
+**The guard keeps `guard.log` and `guard.lock` beside the host registry**
 (D56, D63). The guard is `agentspace-operator guard`
 ([operator.md, guard](operator.md#guard)): it stops each running host that no live lease explains,
 and sends each running host its horizon. What it does, when, and why is operator.md's, and when
@@ -5001,14 +5019,18 @@ are cited "architect, 2026-11-21, for v0.08-T01".**
   `hosts.json`), as with `hosts.json` and its lock, since every state folder on the machine shares one set of hosts
   and so one guard ([What moves which files](#what-moves-which-files)).
 - **Access rules for both: inherited.** The guard sets none.
+- **The guard writes `boot-attention.json` and `boot-cursor` in the lease state folder.**
+  These record [wait times and where to resume](#the-boot-disk-observation).
+  The observation `boot-disk.json` stays in each host's folder.
 - **No other file on the laptop records what the guard sent or when** (D57, as D63 changed it): the
   guard sends every running host its horizon at every run, so nothing has to remember what was
   sent last, and **no laptop file records the horizon sent to a host**, nor the time a host will
   stop, which each run works out again ([Live leases and the lease
   horizon](#live-leases-and-the-lease-horizon)).
 - **The guard reads `hosts.json` and the lease state file, and never writes either**
-  (D56; architect, 2026-11-21, for v0.08-T01, pin P18), and takes neither file's lock to read it, as the keeper does not
-  ([Concurrency](#concurrency)), but for the lease state lock right before a stop, from v1.20 (E1.20-T01-S11). **A host it stops stays `ready` in the registry**, which records
+  (D56; architect, 2026-11-21, for v0.08-T01, pin P18). Its first read takes neither lock
+  ([Concurrency](#concurrency)). It reads the leases again under their lock before a stop
+  (E1.20-T01-S11), a data disk end or a boot disk step (D268 J8). **A host it stops stays `ready` in the registry**, which records
   whether a host is made and never whether it runs (D45, D56).
 
 ### The guard's log

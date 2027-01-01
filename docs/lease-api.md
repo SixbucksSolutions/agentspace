@@ -859,6 +859,7 @@ agentspace lease <get or create>: warning: The lease's host is not ready: <why>
 | From v1.16, the last try found that a disk the lease asked for has had all the changes AWS allows for now, and no later try has begun | `AWS allows four changes of a disk in 24 hours, and disk '<disk>' has had them, so it does not have what the lease asks yet. The lease stays pending, and agentspace tries again by itself.` | At once |
 | From v1.16, the last try could not make a disk the lease asked for, or have the host mount it, and no later try has begun | `the last try at setting it up could not make or mount disk '<disk>'. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.` | No |
 | From v1.20, the last try found that AWS could not start the host's machine, and no later try has begun | `the last try at setting it up found that AWS could not start its machine, with the reason <code>. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.` | No |
+| From v1.26, the last try could not return the boot disk, and no later try has begun | `the last try at setting it up could not bring back its boot disk (boot-disk). agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.` | No |
 | The last try failed at one of its steps, and no later try has begun | `the last try at setting it up failed at its <step> step. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.` | No |
 | From v1.15, the last try found that AWS has no host of its type free, and no later try has begun | `the last try at setting it up found that AWS has no <type> host free in <zones>. agentspace tries again every minute by itself, for as long as the lease lives, and agentspace lease get <id> --wait tries too. Another size or GPU may have room.` | No |
 | The last try found one of the three things above, and no later try has begun | `the last try at setting it up <found>. The lease stays pending.` | No |
@@ -870,6 +871,7 @@ agentspace lease <get or create>: warning: The lease's host is not ready: <why>
 | From v1.20, an earlier try found that AWS could not start the host's machine, and a new one has begun since | `an earlier try at setting it up found that AWS could not start its machine, with the reason <code>, and a new try has begun since. The lease stays pending.` | No |
 | From v1.15, an earlier try found that AWS has no host of its type free, and a new one has begun since | `an earlier try at setting it up found that AWS has no <type> host free in <zones>, and a new try has begun since. The lease stays pending.` | No |
 | From v1.16, an earlier try failed for a disk the lease asked for, and a new one has begun since | `an earlier try at setting it up could not give it disk '<disk>', and a new try has begun since. The lease stays pending.` | No |
+| From v1.26, an earlier try could not return the boot disk, and a new try has begun since | `an earlier try at setting it up could not bring back its boot disk (boot-disk), and a new try has begun since. The lease stays pending.` | No |
 | An earlier try failed at one of its steps, or found one of the three things, and a new one has begun since | `an earlier try at setting it up <failed at its <step> step, or found>, and a new try has begun since. The lease stays pending.` | No |
 
 From v1.22, when the last try found no room and no later try has begun, a lease with `fast_scratch` and no `gpu`
@@ -3101,6 +3103,9 @@ stderr that the clock went back and the disks stay until a later lease ends.
 
 **With `false`, disks stay until explicitly removed.** With `true`, the following rules apply to
 a host with one ready lease. Neither the boot disk nor a project [copy](#agentspace-copy) ends this way.
+From v1.26 the [boot disk](using-agentspace.md#the-contract) can spend time as a snapshot on
+either set of terms. The next lease restores it automatically. The holder names only data disks
+with `--retain-data-dir`.
 [Local NVMe](#fast-scratch) loses its contents at every stop regardless of these terms.
 
 | Event | Result on the new terms |
