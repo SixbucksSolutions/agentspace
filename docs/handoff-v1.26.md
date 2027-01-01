@@ -2,12 +2,28 @@
 
 RFC 2119 keywords; the capitals are load-bearing. Written on 2027-01-01 to plan v1.26, and brought up to date the same day, once it was laid out, for an architect who remembers nothing. It stands alone. Times are Eastern.
 
-## Your work
+## Your work: run v1.26, both turns, to the laptop
 
-**v1.26 is laid out, and nothing is built.** The design is D268, the layout D269, the trial's numbers [runs/v1.26-boot-away.md](runs/v1.26-boot-away.md), the plan [plans/v1.26.json](plans/v1.26.json), the cards #0755 to #0761 under #0754. **Run it once Terry has turned the key, and not before.** Then, in this order:
-1. Read D268 and D269 whole, then the card of each story.
-2. `/data/d/briefs/v1.26/` has `cards.py`, `key.txt`, and `rootless.md`, a reviewer's table of what breaks on a machine with no boot disk. The leads' tools are in `/data/d/briefs/v1.25/`: copy them, and change the folder, the release and the hosts' names.
-3. Write `common.md` and the seven prompts, start T01's four leads in Codex, and ask T01-S01 for its table of states first. T02 starts by itself when T01 is merged.
+**Terry turned the key on 2027-01-01, before 9:45am,** in the keeper's session. Its whole text is `/data/d/briefs/v1.26/key.txt`: what he allowed, and what he decided. It starts both turns, and you bring him nothing but a blocker, and the end.
+
+**Where it stands at 9:50am:** nothing is built. This host is the release's `4xl` with its NVMe disk, its lease until 9:44am on 2027-01-02. The fast disk is prepared, and the whole `check.py` passed in the leads' sandbox. `milestones.json` holds none. #0754 is in In Progress, and its seven stories #0755 to #0761 are in Ready For Work.
+
+**Read first:** D268 and D269 whole, [runs/v1.26-boot-away.md](runs/v1.26-boot-away.md), [architect.md](architect.md)'s "Dev leads in Codex", and `/data/d/briefs/v1.26/common.md` and `codex.md`. Then, in this order:
+
+1. **Ask the keeper** how far its part of the key is: the 24 Windows test hosts `0754-win-NN-tests`, the message to the projects' keepers, and the end of the trial's GPU host. Write the hosts that each lead gets to `/data/d/briefs/v0754/hosts.md`.
+2. **Start the leads' mail watch under a Monitor first,** `python3 -u /data/d/briefs/v1.26/follow-mail.py`, and try it with a line of your own by `tell.sh`. Beside it `turn-watch.py 1 4`. Re-arm both every 30 minutes, with the board's watcher through the keeper.
+3. **Start T01's four leads,** each by `setsid -f bash /data/d/briefs/v1.26/run-lead.sh <n>`. Their prompts are written, by `make_prompts.py`. When each has said that it has started, move the four stories to In Progress, add the milestones `v1.26`, cap 5 hours, and `v1.26-T01`, cap 2.5, push, and tell the keeper.
+4. **T01-S01's table of states is the release's first find:** read it against J7 to J10 before you rule on it.
+5. **Stack early,** by `stack.sh`, and run the whole Windows list on the stack by `win.sh`, as soon as two heads compile. Merge what is ready in any order, by `merge-stack.sh` or `merge.sh`, each read by you first.
+6. **T02 starts by itself** when T01's four are merged: `make_prompts.py T02`, leads 5 to 7, and the same moves for it.
+7. **Then D269 L4 to L8:** the live check on the last stack, the install by the keeper once L6 holds, one real host by hand on that day, MDT's, and the host back to an `m`.
+8. **The run records** are `docs/runs/v1.26-t01.md` and `-t02.md`. What the release teaches goes into [architect.md](architect.md) and a handoff.
+
+**Of the tools in `/data/d/briefs/v1.26/`:** they were carried over from v1.25 by a text replacement and read for their form, and only `prepare.sh`, `make_prompts.py` and `move-target.sh` have run. `wait-end.sh`, `final-main.sh`, `finish-stack.sh`, `merge-chain.sh` and `chain-check.sh` may hold commits or names of v1.25: read each before its first use. Leads are numbered 1 to 4 in T01 and 5 to 7 in T02.
+
+**Watch the boot disk of this host:** it was at 81% at 9:45am, and the leads' sessions are written there. The keeper MAY grow it by 2 GiB under the standing order.
+
+**Left from the trial:** one cell of its record says "Not read yet", the GPU host's last plain start. The keeper sends it, with the word that the host is retired and cleaned up after.
 
 **"Start here", "What the design has to settle" and "The trial" below are done.** They stay for why it was so.
 
