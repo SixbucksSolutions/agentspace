@@ -191,7 +191,9 @@ fn the_set_ups_commands_name_nothing_under_tmp() {
         let setup = platform.host_setup(STAMP).unwrap();
         for command in [&setup.run_command, &setup.localswim_command] {
             assert!(!command.contains("tmp"), "{command}");
-            assert!(command.contains("cd ~ && "), "{command}");
+            assert!(!command.contains("cd ~"), "{command}");
+            assert!(command.contains("exec sudo -n bash -c "), "{command}");
+            assert!(command.contains("/run"), "{command}");
         }
     }
 }

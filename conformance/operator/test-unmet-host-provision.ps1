@@ -474,7 +474,7 @@ foreach ($case in @(
       $a = @($setups[0]['a'])
       if ($a.Count -ne 6 -or ($a[0..3] -join ' ') -cne '-o ClearAllForwardings=yes -o ConnectTimeout=120' -or $a[4] -cne @($calls | Where-Object { $_['class'] -ceq 'push' })[0]['alias']) { $p.Add('The connection is not ssh -o ClearAllForwardings=yes -o ConnectTimeout=120 <the host''s alias> <command>') }
       $cmd = [string]$a[$a.Count - 1]
-      if ($cmd -cnotmatch 'mktemp -d \.agentspace-setup\.X{10}' -or $cmd -cnotmatch 'setup\.sh start') { $p.Add('The command does not make a new folder of the login user''s and run setup.sh start from it') }
+      if ($cmd -cnotmatch 'exec sudo -n bash -c .*mktemp -d /run/\.agentspace-setup\.X{10}' -or $cmd -cnotmatch 'setup\.sh start') { $p.Add('The command does not make a new folder as root under /run and run setup.sh start from it') }
       if ($cmd -match '[%"\x00-\x1f]' -or $cmd.EndsWith('\')) { $p.Add('The command holds a %, a double quote or a control character, or ends in a backslash (FA-15)') }
     }
     Write-HpProblems "${sec}: a linux host's set-up is one ssh with forwards cleared, its command the pinned form, after step 5's start and wait, then the token push, with no scp and no patch wait from the laptop ($($c.Platform); step 7; #0647)" $p

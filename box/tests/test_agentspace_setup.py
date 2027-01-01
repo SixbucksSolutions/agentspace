@@ -1,4 +1,4 @@
-"""Tests for a Linux host's set-up, sync and bootstrap over two connections (#0647, #0652; D244 B3, D245 P2, P3):
+"""Tests for a Linux host's set-up, sync and bootstrap over two connections (#0647, #0652, #0744, D244 B3, D245 P2, P3, D265 H24):
 box/setup.sh, and the two remote commands that crates/agentspace-platforms gives.
 
 RFC 2119 keywords; the capitals are load-bearing.
@@ -11,8 +11,10 @@ of crates/agentspace-platforms/src/fixtures.rs, whose two literals are the remot
 them to what the platform gives. That is how a planted copy is tried.
 
 Nothing here reaches the host. Each case has a throwaway tree: a home, a root that AGENTSPACE_SETUP_ROOT puts
-before the script's own paths, and a folder of stand-ins that is first on PATH. The stand-ins are systemctl,
-systemd-run, runuser, getent, sudo and sleep; none of them MAY start the program it stands for. The archive's
+before the script's own paths, and a folder of stand-ins that is first on PATH. The remote commands' /run and
+/usr/local/lib paths go under that root too. Stand-ins for systemctl, systemd-run, runuser, getent, sudo and
+sleep MUST NOT start the program they stand for. The tests simulate a login and root under one uid. They check
+the owner requested, the actual modes and the commands that run on each side of sudo. The archive's
 install.sh and bootstrap.sh, and the root's agentspace-codex-rules, are the case's own and only note their
 calls. No unit is made: the systemd-run stand-in asks the case, which starts the unit's command as a child of
 its own and holds its handle. A case ends a process by such a handle and in no other way; the programs under
@@ -25,7 +27,6 @@ import gzip
 import hashlib
 import io
 import os
-import pwd
 import re
 import shutil
 import signal
@@ -48,6 +49,7 @@ FIXTURES = os.path.abspath(
     )
 )
 AS_ROOT = os.geteuid() == 0
+LOGIN = "case-login"
 PREFIX = "agentspace-setup: "
 SECONDS = 40
 STEPS = ["install", "patch", "bootstrap", "swap", "rules"]
@@ -95,12 +97,13 @@ while [ -e "$ctl/request" ] && [ $n -lt 1000 ]; do /usr/bin/sleep 0.01; n=$((n +
 if [ -e "$ctl/starts-all-the-same" ]; then exit 1; fi
 """,
     "runuser": """
-if [ "$1 $2 $3" != "-u $(id -un) --" ]; then echo "runuser stand-in: $1 $2 $3" >&2; exit 99; fi
+if [ "$1 $2 $3" != "-u case-login --" ]; then exit 99; fi
+printf 'login\\n' >>"$ctl/calls-runuser"
 shift 3
 exec "$@"
 """,
     "getent": """
-if [ "$*" != "passwd $(id -un)" ]; then exit 2; fi
+if [ "$*" != "passwd case-login" ]; then exit 2; fi
 printf '%s:x:1000:1000::%s:/bin/a-shell\\n' "$2" "$home"
 """,
     "sleep": """
@@ -115,14 +118,64 @@ case $1 in
 esac
 exec /usr/bin/sleep 0.02
 """,
-    # As sudo does: nothing of the caller's environment but what the seam needs.
+    # The login differs from the owner of every file in the test. Inferring it from the archive cannot pass.
     "sudo": """
-printf 'sudo %s\\n' "$*" >>"$ctl/calls-sudo"
 if [ "$1" != -n ]; then exit 98; fi
 shift
 if [ -e "$ctl/sudo-fails" ]; then echo 'sudo: interactive authentication is required' >&2; exit 1; fi
-if [ "$1" = bash ]; then ls -lR "${2%/*}" >"$ctl/listing"; fi
-exec /usr/bin/env -i PATH="$PATH" HOME="$home" AGENTSPACE_SETUP_ROOT="$root" "$@"
+case "$1" in
+  true) exit 0 ;;
+  bash) [ "$2" = -c ] || exit 97 ;;
+  *) exit 96 ;;
+esac
+login=case-login
+if [ -e "$ctl/login" ]; then login=$(cat "$ctl/login"); fi
+exec /usr/bin/env -i PATH="$PATH" HOME="$root" AGENTSPACE_SETUP_ROOT="$root" SUDO_USER="$login" "$@"
+""",
+    # Only the boot disk, in blocks available to a plain user. Never ask the host for its free space.
+    "stat": """
+if [ "$1" = -f ]; then
+  [ "$*" = "-f -c %a %S $root" ] || exit 96
+  cat "$ctl/blocks"
+else
+  exec /usr/bin/stat "$@"
+fi
+""",
+    # Root would otherwise honour the archive's uid and gid. A caller outside sudo has no SUDO_USER here.
+    "tar": """
+[ "$AGENTSPACE_SETUP_ROOT" = "$root" ] && [ "${PWD%/*}" = "$root/run" ] || exit 95
+for flag in --no-same-owner --no-same-permissions --no-overwrite-dir; do
+  case " $* " in *" $flag "*) ;; *) exit 94 ;; esac
+done
+/usr/bin/tar "$@" || exit 1
+find . -printf '%P:%m\\n' >"$ctl/listing"
+""",
+    # The new owner is checked here. Our single uid creates the folder or copies the tool.
+    "install": """
+if [ -e "$ctl/refuse-install" ]; then exit 1; fi
+case "${!#}" in
+  "$root"/run/.agentspace-setup.*/runtime)
+    [ "$*" = "-d -m 0700 -o case-login -- ${!#}" ] || exit 93
+    : >"$ctl/runtime-owner"
+    exec mkdir -m 0700 -- "${!#}" ;;
+  "$root"/usr/local/lib/localswim*)
+    [ "$SUDO_USER" = case-login ] || exit 92
+    : >"$ctl/install-tool"
+    if [ "$1" = -d ]; then
+      [ "$*" = "-d -o root -g root -m 0755 ${!#}" ] || exit 91
+      exec mkdir -p -m 0755 -- "${!#}"
+    fi
+    [ "$*" = "-o root -g root -m 0755 $7 $8" ] && [ "$PWD" = "$root/run" ] || exit 91
+    cp -- "$7" "$8" && chmod 0755 -- "$8" || exit 91 ;;
+  *) exit 90 ;;
+esac
+""",
+    "sync": """
+[ ! -e "$ctl/refuse-sync" ] && [ "$SUDO_USER" = case-login ]
+""",
+    "mv": """
+[ ! -e "$ctl/refuse-mv" ] || exit 1
+exec /usr/bin/mv "$@"
 """,
 }
 
@@ -159,7 +212,8 @@ printf 'bootstrap.sh%s\\n' "${*:+ $*}" >>"$ctl/calls"
 umask >"$ctl/bootstrap-umask"
 pwd >"$ctl/bootstrap-pwd"
 cat >"$ctl/bootstrap-stdin"
-stat -c '%a %U' "$XDG_RUNTIME_DIR" ~/.config >"$ctl/bootstrap-folders"
+stat -c '%a' "$XDG_RUNTIME_DIR" ~/.config >"$ctl/bootstrap-folders"
+stat -c '%a' "${XDG_RUNTIME_DIR%/*}" "$0" >"$ctl/archive-modes"
 hold bootstrap
 exit "$(cat "$ctl/exit-bootstrap" 2>/dev/null || echo 0)"
 """
@@ -231,13 +285,14 @@ class Case(unittest.TestCase):
         self.root = os.path.join(self.top, "root")
         self.ctl = os.path.join(self.top, "ctl")
         self.bin = os.path.join(self.top, "bin")
-        self.state = os.path.join(self.root, "run", "agentspace-setup")
+        self.run_dir = os.path.join(self.root, "run")
+        self.state = os.path.join(self.run_dir, "agentspace-setup")
         self.marker = os.path.join(self.root, "run", "agentspace", "patched")
         for folder in (
             self.home,
             self.ctl,
             self.bin,
-            os.path.join(self.root, "run"),
+            self.run_dir,
             os.path.join(self.root, "var/lib/agentspace"),
         ):
             os.makedirs(folder)
@@ -249,6 +304,7 @@ class Case(unittest.TestCase):
         write(self.marker, "")
         self.set("environment", 'PATH="%s"\n' % FIRST_PATH)
         self.set("unit-state", "inactive\n")
+        self.set("blocks", "1048576 4096\n")
         self.path = self.bin + ":/usr/bin:/bin"
         for name in STAND_INS:
             self.assertEqual(shutil.which(name, path=self.path), os.path.join(self.bin, name))
@@ -340,9 +396,12 @@ class Case(unittest.TestCase):
                 self.fail("Not seen in time: " + why)
             time.sleep(0.01)
 
+    def setup_script(self):
+        return read(SETUP).encode()
+
     def files(self, claude: bytes | None = b"# Made-up rules\n", steps: str | None = " ".join(STEPS) + "\n"):
         files = [
-            ("setup.sh", read(SETUP).encode()),
+            ("setup.sh", self.setup_script()),
             ("bootstrap.sh", self.script(BOOTSTRAP).encode()),
             ("system/install.sh", self.script(INSTALL).encode()),
         ]
@@ -353,7 +412,7 @@ class Case(unittest.TestCase):
     def folder(self, setup=None, **options):
         """An unpacked archive, as the remote command leaves it."""
         self.made += 1
-        folder = os.path.join(self.home, ".agentspace-setup.%010d" % self.made)
+        folder = os.path.join(self.run_dir, ".agentspace-setup.%010d" % self.made)
         files = self.files(**options)
         if setup is not None:
             files[0] = ("setup.sh", self.script(setup).encode())
@@ -363,13 +422,20 @@ class Case(unittest.TestCase):
         return folder
 
     def folders(self):
-        return sorted(n for n in os.listdir(self.home) if n.startswith(".agentspace-setup"))
+        return sorted(n for n in os.listdir(self.run_dir) if n.startswith(".agentspace-setup"))
+
+    def remote(self, name):
+        # Neither shipped command depends on a test-only variable supplied by its caller.
+        self.assertRegex(self.root, r"^/[a-zA-Z0-9_./-]+$")
+        command = remote_command(name)
+        self.assertIn("/run", command)
+        return command.replace("/run", self.run_dir).replace("/usr/local/lib", self.root + "/usr/local/lib")
 
     # The first connection.
 
     def connect(self, folder):
         child = subprocess.Popen(
-            ["/bin/bash", SETUP, "start", folder],
+            ["/bin/bash", SETUP, "start", folder, LOGIN],
             cwd=self.home,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -465,6 +531,7 @@ class WholeRun(Case):
                     "run",
                     folder,
                     number,
+                    LOGIN,
                 ]
             ],
         )
@@ -585,6 +652,41 @@ class FailedStep(Case):
         self.set("exit-install", "3")
         err = self.fails("install", "it ended with exit code 3", ["install.sh --no-swap"])
         self.assertIn("The last words of install\n", err, "The failed step's output is all there")
+
+    def test_one_block_or_an_unreadable_count_does_not_change_an_unrelated_error(self):
+        self.set("exit-install", "3")
+        for reading in ("1 4096", "0 0", "? 4096", "0 ?", "0 4096 extra", "", None):
+            with self.subTest(reading):
+                if reading is None:
+                    self.unset("blocks")
+                else:
+                    self.set("blocks", reading)
+                self.set("calls")
+                self.fails("install", "it ended with exit code 3", ["install.sh --no-swap"])
+
+    def test_the_disk_fills_after_a_successful_step(self):
+        self.set("hold-install")
+        child = self.connect(self.folder())
+        self.until(lambda: "install.sh --no-swap" in self.calls(), "the install in progress")
+        self.set("blocks", "0 1024\n")
+        self.unset("hold-install")
+        code, lines, err = self.finish(child)
+        self.assertEqual((code, self.plain(lines)), (1, self.upto("patch") + ["failed patch S disk-full 0"]), err)
+        self.assertEqual(self.calls()[1:], ["install.sh --no-swap"])
+        self.assertEqual(self.folders(), [])
+
+    def test_the_disk_fills_during_a_failing_step(self):
+        self.set("hold-bootstrap")
+        self.set("exit-bootstrap", "1")
+        child = self.connect(self.folder())
+        self.until(lambda: "bootstrap.sh" in self.calls(), "the bootstrap in progress")
+        write(os.path.join(self.root, "proc/uptime"), "117.0 1.0\n")
+        self.set("blocks", "0 4096\n")
+        self.unset("hold-bootstrap")
+        code, lines, err = self.finish(child)
+        self.assertEqual((code, lines[-1]), (1, "failed bootstrap 17 disk-full 0"), err)
+        self.assertEqual(self.calls()[1:], ["install.sh --no-swap", "bootstrap.sh"])
+        self.assertEqual(self.folders(), [])
 
     def test_a_failed_bootstrap(self):
         self.set("exit-bootstrap", "1")
@@ -812,11 +914,12 @@ class LoginUser(Case):
         self.assertEqual(
             sorted(env), ["HOME", "LANG", "LOGNAME", "PATH", "PWD", "SHELL", "SHLVL", "USER", "XDG_RUNTIME_DIR", "_"]
         )
-        me = pwd.getpwuid(os.geteuid()).pw_name
-        self.assertEqual(
-            [env[n] for n in ("HOME", "LANG", "LOGNAME", "PATH", "SHELL", "USER")],
-            [self.home, "C.UTF-8", me, FIRST_PATH, "/bin/a-shell", me],
-        )
+        for name, expected in zip(
+            ("HOME", "LANG", "LOGNAME", "PATH", "SHELL", "USER"),
+            (self.home, "C.UTF-8", LOGIN, FIRST_PATH, "/bin/a-shell", LOGIN),
+            strict=True,
+        ):
+            self.assertTrue(env[name] == expected, name)
         self.assertEqual(self.got("bootstrap-umask"), "0002\n")
         self.assertEqual(self.got("bootstrap-pwd"), self.home + "\n")
         self.assertEqual(self.got("bootstrap-stdin"), "")
@@ -825,13 +928,15 @@ class LoginUser(Case):
         # An ssh session's own runtime folder ends with the session, and this one with the archive's folder. The
         # board's token goes into ~/.config later (plant su28-config-for-all).
         self.start()
-        me = pwd.getpwuid(os.geteuid()).pw_name
-        self.assertEqual(self.got("bootstrap-folders"), "700 %s\n700 %s\n" % (me, me))
-        self.assertTrue(self.env_of("bootstrap-env")["XDG_RUNTIME_DIR"].startswith(self.home + "/.agentspace-setup."))
+        self.assertEqual(self.got("calls-runuser").splitlines(), ["login"] * 4)
+        self.assertTrue(os.path.exists(os.path.join(self.ctl, "runtime-owner")))
+        self.assertEqual(self.got("bootstrap-folders"), "700\n700\n")
+        self.assertEqual(self.got("archive-modes"), "711\n644\n")
+        self.assertTrue(self.env_of("bootstrap-env")["XDG_RUNTIME_DIR"].startswith(self.run_dir + "/.agentspace-setup."))
         self.assertEqual(self.folders(), [])
         os.chmod(os.path.join(self.home, ".config"), 0o755)
         self.assertEqual(self.start()[0], 0)
-        self.assertTrue(self.got("bootstrap-folders").endswith("755 %s\n" % me), "One that is there is left as it is")
+        self.assertTrue(self.got("bootstrap-folders").endswith("755\n"), "One that is there is left as it is")
 
     def test_a_host_that_sets_no_lang_gives_none(self):
         os.remove(os.path.join(self.root, "etc/default/locale"))
@@ -849,8 +954,8 @@ class LoginUser(Case):
             with self.subTest(text):
                 self.set("environment", text)
                 self.assertEqual(self.start()[0], 0)
-                self.assertEqual(self.env_of("bootstrap-env")["PATH"], want)
-                self.assertEqual(self.env_of("rules-env")["PATH"], want)
+                self.assertTrue(self.env_of("bootstrap-env")["PATH"] == want, "Bootstrap PATH")
+                self.assertTrue(self.env_of("rules-env")["PATH"] == want, "Rules PATH")
 
 
 class Rules(Case):
@@ -960,12 +1065,21 @@ class LostAndAgain(Case):
         self.assertEqual((code, self.plain(lines)), (0, self.WHOLE))
 
     def test_only_an_archives_folder_is_ever_removed(self):
-        for name in (".agentspace-setup.short", ".agentspace-setup.with-a-dash", ".agentspace-setup"):
-            write(os.path.join(self.home, name, "kept"), "")
-        write(os.path.join(self.home, ".agentspace-setup.0123456789"), "A file\n")
+        for name in (".agentspace-setup.short", ".agentspace-setup.a-bcdefghi", ".agentspace-setup"):
+            path = os.path.join(self.run_dir, name)
+            write(os.path.join(path, "kept"), "")
+            self.age(path, 125)
+        write(os.path.join(self.run_dir, ".agentspace-setup.0123456789"), "A file\n")
+        outside = os.path.join(self.home, ".agentspace-setup.aaaaaaaaaa")
+        write(os.path.join(outside, "kept"), "Old folder in the login home\n")
+        self.age(outside, 125)
+        link = os.path.join(self.run_dir, ".agentspace-setup.bbbbbbbbbb")
+        os.symlink(outside, link)
         kept = self.folders()
-        self.start()
+        self.assertEqual(self.start()[0], 0)
         self.assertEqual(self.folders(), kept)
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual(read(os.path.join(outside, "kept")), "Old folder in the login home\n")
 
 
 class Connections(Case):
@@ -1227,22 +1341,31 @@ class Refused(Case):
 
     def test_wrong_arguments_exit_2_and_say_nothing_on_stdout(self):
         good = self.folder()
-        link = os.path.join(self.home, ".agentspace-setup.aaaaaaaaaa")
+        link = os.path.join(self.run_dir, ".agentspace-setup.aaaaaaaaaa")
         os.symlink(good, link)
+        outside = os.path.join(self.home, os.path.basename(good))
+        os.mkdir(outside)
         before = self.folders()
         for args in (
             [],
             ["start"],
-            ["start", good, "x"],
-            ["stop", good],
-            ["start", self.home],
-            ["start", link],
-            ["start", os.path.basename(good)],
-            ["start", good + "/"],
+            ["start", good],
+            ["start", good, LOGIN, "extra"],
+            ["start", good, "root"],
+            ["start", good, ""],
+            ["run", good, "1", "root"],
+            ["stop", good, LOGIN],
+            ["start", self.home, LOGIN],
+            ["start", outside, LOGIN],
+            ["start", link, LOGIN],
+            ["start", os.path.basename(good), LOGIN],
+            ["start", good + "/", LOGIN],
             ["run", good],
-            ["run", good, "x"],
-            ["run", good, "1" * 21],
-            ["run", self.home, "1"],
+            ["run", good, "1"],
+            ["run", good, "x", LOGIN],
+            ["run", good, "1" * 21, LOGIN],
+            ["run", self.home, "1", LOGIN],
+            ["run", outside, "1", LOGIN],
         ):
             with self.subTest(args):
                 r = subprocess.run(
@@ -1256,15 +1379,21 @@ class Refused(Case):
                 self.assertEqual((r.returncode, r.stdout), (2, b""))
                 self.assertIn(b"Usage: setup.sh start", r.stderr)
         self.assertEqual(self.folders(), before)
+        self.assertTrue(os.path.isdir(outside))
         self.assertEqual(self.calls(), [])
 
 
 class RemoteCommand(Case):
     """The first connection's remote command, as sshd gives it to the login user's shell."""
 
+    def setup_script(self):
+        # Every refusal also checks that even the first line of the verified script was never reached.
+        marker = ": >'%s/started'\n" % self.ctl
+        return marker.encode() + super().setup_script()
+
     def send(self, data, shell="/bin/bash"):
         child = subprocess.Popen(
-            [shell, "-c", remote_command("SETUP_RUN")],
+            [shell, "-c", self.remote("SETUP_RUN")],
             cwd=self.home,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -1286,7 +1415,7 @@ class RemoteCommand(Case):
         code, lines, err = self.send(data)
         self.assertEqual((code, lines), (1, ["failed unpack 0 " + why]), err)
         self.assertEqual(self.folders(), [], "Its folder is removed")
-        self.assertNotIn("setup.sh", self.got("calls-sudo"), "Nothing of the archive ran")
+        self.assertFalse(os.path.exists(os.path.join(self.ctl, "started")), "Nothing of the archive ran")
         self.assertEqual(self.requests, [])
 
     def test_the_whole_way_from_the_archive_to_finished(self):
@@ -1319,30 +1448,58 @@ class RemoteCommand(Case):
                     )
                 self.assertEqual((len(ended), self.folders()), (3, []))
 
-    def test_the_folder_is_the_users_alone_and_new(self):
-        self.send(archive(self.files()))
-        asked = self.got("calls-sudo").splitlines()
-        self.assertEqual(asked[0], "sudo -n true")
-        found = re.fullmatch(r"sudo -n bash (.*)/setup\.sh start (.*)", asked[1])
-        self.assertEqual(found.group(1), found.group(2))  # pyright: ignore[reportOptionalMemberAccess]  # A None fails the case here
-        self.assertRegex(found.group(1), "^" + re.escape(self.home) + r"/\.agentspace-setup\.[A-Za-z0-9]{10}$")  # pyright: ignore[reportOptionalMemberAccess]  # A None fails the case here
-        modes = {
-            line.split()[-1]: line.split()[0].rstrip(".+")
-            for line in self.got("listing").splitlines()
-            if re.match(r"^[-dl][rwx-]{9}", line)
-        }
-        self.assertEqual(
-            modes,
-            {
-                "CLAUDE.md": "-rw-------",
-                "bootstrap.sh": "-rw-------",
-                "manifest.json": "-rw-------",
-                "setup.sh": "-rw-------",
-                "steps": "-rw-------",
-                "system": "drwx------",
-                "install.sh": "-rw-------",
-            },
+    def test_the_archive_is_private_under_run_even_when_home_is_unwritable(self):
+        os.chmod(self.home, 0o500)
+        try:
+            for _ in range(2):
+                code, lines, err = self.send(archive(self.files(steps="install patch\n")))
+                self.assertEqual((code, self.plain(lines)), (0, self.whole(["install", "patch"])), err)
+                self.assertEqual(self.folders(), [])
+        finally:
+            os.chmod(self.home, 0o700)
+        folders = [args[-3] for args in self.requests]
+        self.assertEqual(len(set(folders)), 2)
+        for folder in folders:
+            self.assertRegex(folder, "^" + re.escape(self.run_dir) + r"/\.agentspace-setup\.[A-Za-z0-9]{10}$")
+        self.assertEqual(os.listdir(self.home), [])
+        self.assertTrue(os.path.exists(os.path.join(self.ctl, "started")))
+        self.assertCountEqual(
+            self.got("listing").splitlines(),
+            [
+                ":700",
+                "CLAUDE.md:600",
+                "bootstrap.sh:600",
+                "manifest.json:600",
+                "setup.sh:600",
+                "steps:600",
+                "system:700",
+                "system/install.sh:600",
+            ],
         )
+
+    def test_missing_or_invalid_sudo_login_runs_nothing(self):
+        for login in ("", "root", "two words", "-option"):
+            with self.subTest(login):
+                self.set("login", login)
+                self.refused(archive(self.files()), "the login user is unknown")
+
+    def test_no_blocks_for_the_login_are_reported_before_the_first_step(self):
+        self.set("blocks", "0 4096\n")
+        code, lines, err = self.send(archive(self.files()))
+        self.assertEqual((code, lines), (1, ["failed unpack 0 disk-full 0"]), err)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.folders(), [])
+        self.assertEqual(self.requests, [])
+
+    def test_one_block_still_runs_the_whole_setup(self):
+        self.set("blocks", "1 4096\n")
+        code, lines, err = self.send(archive(self.files()))
+        self.assertEqual((code, self.plain(lines)), (0, self.WHOLE), err)
+        self.assertEqual(self.folders(), [])
+
+    def test_a_bad_archive_is_still_a_bad_archive_when_the_boot_disk_is_full(self):
+        self.set("blocks", "0 4096\n")
+        self.refused(archive(self.files(), first=False), "the archive has no manifest")
 
     def test_a_file_whose_hash_is_another(self):
         # (plant rc01-no-hash-check)
@@ -1419,7 +1576,7 @@ class RemoteCommand(Case):
                 self.refused(archive(self.files(), first=text.encode()), why)
 
     def test_a_path_with_two_dots_is_no_file_of_the_archive(self):
-        write(os.path.join(self.home, "outside"), "x")
+        write(os.path.join(self.run_dir, "outside"), "x")
         files = self.files() + [("system/../../outside", b"x")]
         code, lines, _ = self.send(archive(self.files(), first=manifest(files)))
         self.assertEqual((code, len(lines), lines[0][:16]), (1, 1, "failed unpack 0 "))
@@ -1445,7 +1602,7 @@ class RemoteCommand(Case):
         # (plant rc05-folder-goes-with-the-command) The command's own process is setup.sh by then.
         self.set("hold-install")
         child = subprocess.Popen(
-            ["/bin/bash", "-c", remote_command("SETUP_RUN")],
+            ["/bin/bash", "-c", self.remote("SETUP_RUN")],
             cwd=self.home,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -1465,37 +1622,15 @@ class RemoteCommand(Case):
         self.assertEqual(self.plain(self.events()), self.WHOLE)
 
 
-# Runs a program as root would, but in the throwaway root: each absolute path of its arguments MUST be under
-# /usr/local/lib and is put there, and `install`'s owner is left out, which only root can give.
-ROOT_STAND_IN = """
-printf 'sudo %s\\n' "$*" >>"$ctl/calls-sudo"
-if [ "$1" != -n ]; then exit 98; fi
-shift
-if [ "$1" = "$(cat "$ctl/refuse" 2>/dev/null)" ]; then exit 1; fi
-args=()
-while [ $# -gt 0 ]; do
-  case $1 in
-    -o | -g) [ "$2" = root ] || exit 97; shift ;;
-    /usr/local/lib/*) args+=("$root$1") ;;
-    /*) exit 96 ;;
-    *) args+=("$1") ;;
-  esac
-  shift
-done
-exec "${args[@]}"
-"""
-
-
 class LocalswimCommand(Case):
     def setUp(self):
         super().setUp()
-        write(os.path.join(self.bin, "sudo"), self.script(ROOT_STAND_IN), 0o755)
         self.place = os.path.join(self.root, "usr/local/lib/localswim")
         self.program = os.path.join(self.place, "localswim")
 
     def send(self, data, shell="/bin/bash"):
         return subprocess.run(
-            [shell, "-c", remote_command("SETUP_LOCALSWIM")],
+            [shell, "-c", self.remote("SETUP_LOCALSWIM")],
             input=data,
             cwd=self.home,
             capture_output=True,
@@ -1505,6 +1640,7 @@ class LocalswimCommand(Case):
 
     def nothing_left(self):
         self.assertEqual(os.listdir(self.home), [])
+        self.assertFalse(any(n.startswith(".agentspace-localswim.") for n in os.listdir(self.run_dir)))
         if os.path.exists(self.place):
             self.assertLessEqual(set(os.listdir(self.place)), {"localswim"})
 
@@ -1529,7 +1665,7 @@ class LocalswimCommand(Case):
                 self.assertEqual(self.send(data), 255, "The run sends it again")
                 self.assertEqual(read(self.program), "The old one\n")
                 self.nothing_left()
-        self.assertEqual(self.got("calls-sudo"), "", "Nothing ran as root")
+        self.assertFalse(os.path.exists(os.path.join(self.ctl, "install-tool")), "Nothing was installed")
 
     def test_a_command_told_to_stop_exits_255_and_puts_nothing_in_place(self):
         # As a restart of the host in the middle of the copy does (plant ls03-stopped-is-a-failure).
@@ -1538,7 +1674,7 @@ class LocalswimCommand(Case):
         for rest in (b"", whole[-1:]):
             with self.subTest(len(rest)):
                 command = subprocess.Popen(
-                    ["/bin/bash", "-c", remote_command("SETUP_LOCALSWIM")],
+                    ["/bin/bash", "-c", self.remote("SETUP_LOCALSWIM")],
                     cwd=self.home,
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
@@ -1548,7 +1684,7 @@ class LocalswimCommand(Case):
                 command.stdin.write(whole[:-1])  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
                 command.stdin.flush()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
                 self.until(
-                    lambda: any(n.startswith(".agentspace-localswim.") for n in os.listdir(self.home)),
+                    lambda: any(n.startswith(".agentspace-localswim.") for n in os.listdir(self.run_dir)),
                     "The copy begins",
                 )
                 command.terminate()
@@ -1559,7 +1695,7 @@ class LocalswimCommand(Case):
 
     def test_what_an_earlier_kill_left_is_removed(self):
         # (plant ls04-leavings-kept)
-        for folder in (self.home, self.place):
+        for folder in (self.run_dir, self.place):
             os.makedirs(folder, exist_ok=True)
             write(os.path.join(folder, ".agentspace-localswim.AAAAAAAAAA"), "half")
         self.assertEqual(self.send(gzip.compress(b"new")), 0)
@@ -1571,10 +1707,11 @@ class LocalswimCommand(Case):
         write(self.program, "The old one\n")
         for program in ("install", "sync", "mv"):
             with self.subTest(program):
-                self.set("refuse", program)
+                self.set("refuse-" + program)
                 self.assertEqual(self.send(gzip.compress(b"new")), 3)
                 self.assertEqual(read(self.program), "The old one\n")
                 self.nothing_left()
+                self.unset("refuse-" + program)
 
     def test_a_folder_in_its_place_is_refused(self):
         os.makedirs(self.program)

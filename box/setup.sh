@@ -3,11 +3,11 @@
 # boot's patch run, the bootstrap, the swap file and Codex's rules (D244 B3, D245 P2 and P3; #0647, #0652).
 # RFC 2119 keywords; the capitals are load-bearing.
 #
-#   setup.sh start <folder>          As root, by the first connection of a set-up, a sync or a bootstrap.
-#   setup.sh run <folder> <number>   As root, inside agentspace-setup.service alone.
+#   setup.sh start <folder> <login>          As root, by the first connection of a set-up, a sync or a bootstrap.
+#   setup.sh run <folder> <number> <login>   As root, inside agentspace-setup.service alone.
 #
-# <folder> is the unpacked archive: ~/.agentspace-setup.<10 characters> of the login user, who is its
-# owner and is never taken from the environment. The remote command has checked every file in it.
+# <folder> is the unpacked archive in /run/.agentspace-setup.<10 characters>, made and checked by
+# root (D265 H24). The remote command passes the invoking user that sudo identified as <login>.
 #
 # The archive's file `steps` names the steps to run: one line, one space between two names. Those alone are
 # run, in the order this script has them. One that is missing, empty or not in that form, that names a step
@@ -31,7 +31,7 @@
 #   `output`, what the steps print; `lock`, held while a `start` looks and starts. Each run makes the first
 #   three anew, so a follower that has them open reads its own run's lines and never another's.
 # - The unit removes its folder before its last line, or as it ends. A `start` that begins a run removes the
-#   folders of the home that are more than 2 hours old, and no younger one: another connection may still
+#   archive folders in /run that are more than 2 hours old, and no younger one: another connection may still
 #   unpack its archive there, or wait with it.
 # - Each step can be run again. No `set -e`: every status that matters is tested where it arises.
 #
@@ -62,17 +62,25 @@ run_limit=5400
 why=""
 
 usage() {
-  echo "setup.sh: Usage: setup.sh start <folder>, or setup.sh run <folder> <number>" >&2
+  echo "setup.sh: Usage: setup.sh start <folder> <login>, or setup.sh run <folder> <number> <login>" >&2
   exit 2
 }
 
 # An unpacked archive's folder, and nothing else, by its name and its kind.
 is_folder() {
-  [[ $1 == /* && ${1##*/} =~ ^\.agentspace-setup\.[A-Za-z0-9]{10}$ ]] && [ -d "$1" ] && [ ! -L "$1" ]
+  [[ ${1%/*} == "$root/run" && ${1##*/} =~ ^\.agentspace-setup\.[A-Za-z0-9]{10}$ ]] && [ -d "$1" ] && [ ! -L "$1" ]
 }
 
 remove_folder() {
   if is_folder "$1"; then rm -rf -- "$1"; fi
+}
+
+# The blocks available to a user on the boot disk exclude the reserve for root (D253 T8).
+# A failed read proves nothing. Even one free block leaves the low-space path of D253 T14 open.
+disk_full() {
+  local free
+  free=$(stat -f -c '%a %S' "${root:-/}" 2>/dev/null) || return 1
+  [[ $free =~ ^0\ [1-9][0-9]*$ ]]
 }
 
 # Whether nothing was put into the folder for more than 2 hours.
@@ -213,7 +221,7 @@ begin() {
   said=$(systemd-run --quiet --collect --unit="$unit" --property=Type=exec \
     --property=IgnoreSIGPIPE=no --property=OOMPolicy=continue --property=RuntimeMaxSec="$run_limit" \
     --setenv=HOME="${HOME:-/root}" --setenv=PATH="$PATH" \
-    /bin/bash "$folder/setup.sh" run "$folder" "$number" 2>&1 </dev/null 3<&- 4<&- 9>&-) || rc=$?
+    /bin/bash "$folder/setup.sh" run "$folder" "$number" "$login" 2>&1 </dev/null 3<&- 4<&- 9>&-) || rc=$?
   if [ "$rc" -eq 0 ]; then return 0; fi
   under_way
   now=$?
@@ -245,6 +253,7 @@ start() {
   archive=${archive%% *}
   if [[ ! $archive =~ ^[0-9a-f]{64}$ ]]; then refuse "the archive's manifest could not be read"; fi
   read_steps "$folder" || refuse "$why"
+  if disk_full; then refuse "disk-full 0"; fi
   if ! { mkdir -p -- "$state" && [ ! -L "$state" ] && chmod 0700 -- "$state" &&
     exec 9>"$state/lock"; } 2>/dev/null; then
     refuse "the folder /run/agentspace-setup could not be made"
@@ -355,11 +364,10 @@ value_of() {
 # own environment and nothing of the unit's, umask 0002, in the home folder.
 as_login=()
 read_login() {
-  local login entry home="" shell="" path lang
-  login=$(stat -c '%U' -- "$folder") || login=""
+  local entry uid home="" shell="" path lang
   entry=$(getent passwd "$login") || entry=""
-  IFS=: read -r _ _ _ _ _ home shell <<<"$entry"
-  if [ -z "$login" ] || [ -z "$home" ]; then
+  IFS=: read -r _ _ uid _ _ home shell <<<"$entry"
+  if [[ ! $uid =~ ^[1-9][0-9]*$ ]] || [ -z "$home" ]; then
     why="the login user's home could not be read"
     return 1
   fi
@@ -417,8 +425,14 @@ step_bootstrap() {
   read_login || return 1
   # ~/.config holds the board's token later, so it is the user's alone: uv would make it for all to read.
   # What an ssh session has under /run/user, fnm among others, goes to a folder that ends with the archive's.
-  "${as_login[@]}" /bin/bash -c 'mkdir -p -m 0700 -- "$1" && { mkdir -m 0700 ~/.config 2>/dev/null || [ -d ~/.config ]; }' \
-    agentspace-setup "$own" || rc=$?
+  # Only the runtime folder belongs to the login. It can traverse the archive and read the bootstrap,
+  # but cannot replace a verified script. The remaining files keep the unpacker's private modes.
+  if [ -e "$own" ] || [ -L "$own" ] || ! install -d -m 0700 -o "$login" -- "$own" ||
+    ! chmod 0644 -- "$folder/bootstrap.sh" || ! chmod 0711 -- "$folder"; then
+    why="the bootstrap's runtime folder could not be prepared"
+    return 1
+  fi
+  "${as_login[@]}" /bin/bash -c 'mkdir -m 0700 ~/.config 2>/dev/null || [ -d ~/.config ]' || rc=$?
   if [ "$rc" -ne 0 ]; then
     why="the login user's folders could not be made (exit code $rc)"
     return 1
@@ -473,9 +487,14 @@ run_step() {
   step_from=$from
   event "step $name"
   echo "== The set-up's step $name"
+  if disk_full; then
+    last_event "failed $name 0 disk-full 0"
+    exit 1
+  fi
   "step_$name" || rc=$?
   seconds=$(($(uptime_seconds) - from))
   if [ "$rc" -ne 0 ]; then
+    if disk_full; then why="disk-full 0"; fi
     last_event "failed $name $seconds ${why:-it ended with exit code $rc}"
     exit 1
   fi
@@ -517,10 +536,12 @@ run() {
 }
 
 main() {
+  login=${!#}
+  [[ $login =~ ^[a-z_][a-z0-9_-]*$ && $login != root ]] || usage
   case ${1:-} in
-    start) if [ $# -eq 2 ]; then start "$2"; fi ;;
+    start) if [ $# -eq 3 ]; then start "$2"; fi ;;
     run)
-      if [ $# -eq 3 ]; then
+      if [ $# -eq 4 ]; then
         run "$2" "$3"
         exit 0
       fi
