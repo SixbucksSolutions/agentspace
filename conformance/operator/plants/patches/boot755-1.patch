@@ -1,8 +1,7 @@
 diff --git a/crates/agentspace-sync/src/boot_disk/restore.rs b/crates/agentspace-sync/src/boot_disk/restore.rs
 --- a/crates/agentspace-sync/src/boot_disk/restore.rs
 +++ b/crates/agentspace-sync/src/boot_disk/restore.rs
-@@ -89,9 +89,8 @@
- }
+@@ -90,7 +90,6 @@
  
  fn current(host: &Host<'_>, machine: &Machine) -> Result<Snapshot, Failure> {
 -    let mut matching = inventory(host)?
@@ -12,4 +11,3 @@ diff --git a/crates/agentspace-sync/src/boot_disk/restore.rs b/crates/agentspace
 +    let mut matching = inventory(host)?.into_iter().max_by_key(|s| s.started).into_iter();
      let saved = matching.next().ok_or_else(|| fail(DOUBT))?;
      if matching.next().is_some() || saved.state != "completed" {
-         return Err(fail(DOUBT));
