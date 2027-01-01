@@ -7,6 +7,16 @@
   "additionalProperties": false,
   "required": ["id"],
   "properties": {
+    "retain": {
+      "description": "One name per --retain-data-dir. Names are distinct after normalization. The lease determines whether names or drive letters apply. The keeper's --silent-hour is internal.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(?:[d-gD-G]:?|(?=[A-Za-z0-9-]{3,40}$)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)$(?!\\n)"
+      }
+    },
     "id": {
       "description": "The lease ID: a UUIDv4 in any case.",
       "type": "string",

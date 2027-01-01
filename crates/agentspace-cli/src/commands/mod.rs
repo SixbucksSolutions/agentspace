@@ -5,8 +5,9 @@
 //!
 //! - **The world's `var` MUST be the only way these commands read the environment**, and nothing
 //!   here calls `std::env` (the architect's conditions on the seam, 2026-11-19).
-//! - **`create`, `renew`, `release` and `touch` take the lease state lock before they read the
-//!   records, and hold it until the outcome is recorded; `get` and `list` MUST NOT take it.**
+//! - **`create`, `renew`, `release` and `touch` take the lease state lock before the decisive read of the
+//!   records, and hold it until the outcome is recorded. `get` and `list` MUST NOT take it.**
+//!   Release observes the host's disks before the lock (D265 H6).
 //! - **`touch` and `renew` MUST free it before they reach the lease's host over ssh**, which they do
 //!   once, under a bound, and whose failure is a warning and fails neither (`reach.rs`).
 //! - **Each command checks its values in its table's order, after the parser's usage errors, and
@@ -25,6 +26,7 @@
 mod board;
 mod copy;
 mod create;
+mod disk_notice;
 mod host;
 mod known_project;
 mod plan;
@@ -33,6 +35,7 @@ mod project_limits;
 mod project_show;
 mod reach;
 mod release;
+mod release_disks;
 mod renew;
 mod resize;
 mod show;

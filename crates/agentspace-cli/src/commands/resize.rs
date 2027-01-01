@@ -103,10 +103,12 @@ fn replacement(ask: Request, old: &Record, driver: &str) -> Record {
         driver: Some(driver.to_owned()),
         created_at: String::new(),
         touched_at: None,
-        disks_end: false,
+        // The same write releases the predecessor. The link keeps its hold
+        // open until this lease ends, even during provisioning (D266 P6).
+        disks_end: old.disks_end,
         retain: Vec::new(),
         silent: false,
-        continues: None,
+        continues: Some(old.id.clone()),
         expires_at: None,
         released_at: None,
         ssh: None,

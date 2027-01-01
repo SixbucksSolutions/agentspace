@@ -392,6 +392,7 @@ fn record_of(
     now: i64,
     placed: Placed,
     driver: &str,
+    disks_end: bool,
 ) -> Result<Record, LeaseError> {
     let mut record = Record {
         // Only `create` writes these two, once, in the record it appends (docs/state.md, What a
@@ -427,7 +428,7 @@ fn record_of(
         ttl_seconds: i64::from(req.ttl_seconds),
         created_at: format_time(now),
         touched_at: Some(format_time(now)),
-        disks_end: false,
+        disks_end,
         retain: Vec::new(),
         silent: false,
         continues: None,
@@ -590,25 +591,24 @@ pub(crate) fn create_with(
     reader: &dyn EpicReader,
 ) -> Result<Value, LeaseError> {
     let begun = flag(cmd, WAIT).map(|_| (world.now)());
-    let (doc, checked) = create_once(cmd, world, reader)?;
-    let (Some(begun), Some(checked)) = (begun, checked) else {
-        return Ok(doc);
-    };
-    let pending = doc.get("state").and_then(Value::as_str) == Some("pending");
-    let Some(id) = doc.get("id").and_then(Value::as_str).filter(|_| pending) else {
-        return Ok(doc);
-    };
-    let id = id.to_owned();
-    let wait = Wait {
-        begun,
-        bound: wait_bound(world),
-        checked,
-        expired: &|| give_up(&id, world, cmd),
-    };
-    let paths = paths(world)?;
-    let dir = state_dir(&paths, Sub::Create)?;
-    let now = (world.now)();
-    show(world, &paths, dir, &id, now, Some(&wait), cmd)
+    let (mut doc, checked, disks_end) = create_once(cmd, world, reader)?;
+    if let (Some(begun), Some(checked)) = (begun, checked)
+        && doc["state"] == "pending"
+        && let Some(id) = doc["id"].as_str()
+    {
+        let wait = Wait {
+            begun,
+            bound: wait_bound(world),
+            checked,
+            expired: &|| give_up(id, world, cmd),
+        };
+        let paths = paths(world)?;
+        let dir = state_dir(&paths, Sub::Create)?;
+        let now = (world.now)();
+        doc = show(world, &paths, dir, id, now, Some(&wait), cmd)?;
+    }
+    super::disk_notice::notice(disks_end, &doc);
+    Ok(doc)
 }
 
 /// Ends a `create --wait` whose sign-in expired while it waited: its lease `id` is released as
@@ -697,12 +697,13 @@ fn resolve_copies(
     Ok(())
 }
 
-/// One `create`, as it is made without `--wait`, and, only with it, when its sign-in check ended.
+/// The initial document, when the sign-in check ended (only with `--wait`),
+/// and the disk terms recorded for this lease.
 fn create_once(
     cmd: &ParsedCommand,
     world: &World<'_>,
     reader: &dyn EpicReader,
-) -> Result<(Value, Option<i64>), LeaseError> {
+) -> Result<(Value, Option<i64>, bool), LeaseError> {
     let mut req = request(cmd, world, reader)?;
     let key = HostKey::named(&req.project, &req.platform, &req.host);
     // A read for the first line is advisory. A folder error still comes
@@ -831,7 +832,14 @@ fn create_once(
         return Err(conflict(cmd, message));
     }
     let ready = matches!(placed, Placed::Ready { .. });
-    let record = record_of(&req, &id, now, placed, driver.name())?;
+    // Read under the lease lock. Only an explicit opt-in authorizes a future
+    // deletion. Older hosts may have no entry at all (D265 H4, H19).
+    let disks_end = agentspace_hosts::read_projects(&ctx.home).is_ok_and(|list| {
+        list.projects
+            .iter()
+            .any(|p| p.name == req.project && p.disks_end)
+    });
+    let record = record_of(&req, &id, now, placed, driver.name(), disks_end)?;
     let doc = lease_document(&record, now);
     let undo = Undo {
         forwarded: cmd.asked_by.is_some(),
@@ -873,7 +881,7 @@ fn create_once(
     if ready && let Some(record) = next.leases.last() {
         name_host(world, &paths, dir, record);
     }
-    Ok((doc, checked))
+    Ok((doc, checked, disks_end))
 }
 
 /// The check of the lease's way to reach its host that a place makes before it issues anything,

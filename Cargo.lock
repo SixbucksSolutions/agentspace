@@ -105,6 +105,7 @@ dependencies = [
  "agentspace-run",
  "agentspace-state",
  "agentspace-values",
+ "agentspace-zone",
  "getrandom",
  "jsonschema",
  "serde_json",
