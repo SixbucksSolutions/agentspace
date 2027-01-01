@@ -121,7 +121,9 @@ pub(super) fn choose(
     }
     record.silent = silent;
     record.state = "released".to_owned();
-    record.released_at = Some(agentspace_state::format_time(now));
+    // Stored UTC times sort in time order. A release dated before its own
+    // creation would make even later, unrelated holds unreadable.
+    record.released_at = Some(agentspace_state::format_time(now).max(record.created_at.clone()));
     record.ssh = None;
     Ok(true)
 }

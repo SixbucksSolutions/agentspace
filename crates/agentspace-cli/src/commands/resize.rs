@@ -186,8 +186,10 @@ pub fn resize(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErro
             ));
         }
         new.id = draw_id(world, &file, &new.project)?;
-        new.created_at = format_time(now);
-        new.touched_at = Some(format_time(now));
+        // Even after a clock step, the two sides share one instant, no
+        // earlier than the start of the lease that is being replaced.
+        new.created_at = format_time(now).max(original.created_at.clone());
+        new.touched_at = Some(new.created_at.clone());
         let req = PlaceRequest {
             id: &new.id,
             project: &new.project,
@@ -224,7 +226,7 @@ pub fn resize(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErro
         new.disks_end &= !reversed;
         let old = &mut file.leases[index];
         old.state = "released".to_owned();
-        old.released_at = Some(format_time(now));
+        old.released_at = Some(new.created_at.clone());
         old.ssh = None;
         let new_id = new.id.clone();
         file.leases.push(new);

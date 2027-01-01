@@ -636,3 +636,45 @@ fn pending_keep_names_the_lease_that_can_still_keep_the_disks() {
         );
     }
 }
+
+#[test]
+fn a_clock_step_before_the_original_creation_does_not_corrupt_later_holds() {
+    for resize in [false, true] {
+        let mut original = ready(ID_A);
+        original.created_at = format_time(NOW);
+        let env = home(vec![original]);
+        if resize {
+            let mut fake = Fake::new("fake", &Log::default());
+            fake.placed = Placed::Pending;
+            let out = run(
+                &env,
+                &["lease", "resize", ID_A, "--size", "l"],
+                NOW - 5,
+                fake,
+            );
+            assert!(success(&out)["state"] == "pending");
+            let saved = env.records();
+            assert_eq!(saved[1].created_at, format_time(NOW));
+            assert_eq!(saved[0].released_at.as_ref(), Some(&saved[1].created_at));
+            assert!(!saved[0].disks_end && !saved[1].disks_end);
+        } else {
+            release(&env, ID_A, &[], NOW - 5);
+            let saved = env.records();
+            assert_eq!(saved[0].released_at.as_ref(), Some(&saved[0].created_at));
+            assert!(!saved[0].disks_end);
+            terms(&env, true);
+            let out = run(
+                &env,
+                &create(&[]),
+                NOW + 2,
+                Fake::new("fake", &Log::default()),
+            );
+            assert!(success(&out)["state"] == "ready");
+            release(&env, ID_B, &[], NOW + 5);
+            assert_eq!(
+                ends(&env.records(), &lease_key(&saved[0]), NOW + 7),
+                due(NOW + 5, &[])
+            );
+        }
+    }
+}
