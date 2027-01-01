@@ -60,6 +60,8 @@
     "scripts/live/fast-scratch.py",
     "scripts/live/first-setup-timing.py",
     "scripts/live/kept-numbers.py",
+    "scripts/live/disks-end.py",
+    "scripts/live/disks_end_files.py",
     "scripts/live/new-host-times.py",
     "scripts/live/no-room.py",
     "scripts/live/nobody-holds.py",

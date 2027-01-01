@@ -5,8 +5,13 @@
 """Keeper's eight stopped-disk trials for #0746 (D265 H12).
 
 RFC 2119 keywords apply. The keeper MUST reserve these eight leases exclusively.
-The original volumes stay detached for comparison until cleanup. No formatter
-runs, and no command deletes a volume or snapshot. Keep stdout for the record.
+The first run leaves each original detached. Only after Q1, --after names
+the first log. It formats a new, empty second disk on l1 for a timed copy.
+On l3 and w3 only, it deletes the trial restore and second disk while stopped.
+After the last measurement and before retirement, the keeper MUST run
+--clean-up and check each result. This stops only the named trial machines
+and deletes their tagged trial volumes, snapshots and detached originals.
+The keeper MUST reconcile any refusal and retire the machines separately.
 """
 
 import argparse
@@ -24,7 +29,7 @@ from typing import Any
 ARMS = tuple(os + n for os in "lw" for n in "1234")
 LINUX = r"""
 import hashlib, json, os, pathlib, stat, struct, subprocess, sys, time
-mode, serial = sys.argv[1:]
+mode, serial = sys.argv[1:3]
 root = pathlib.Path("/data/kept-files")
 def need(ok):
     if not ok:
@@ -45,6 +50,45 @@ if mode == 'Mount':
     sys.exit()
 folder = root / 'trial'
 saved = pathlib.Path.home() / 'trial-0746.json'
+if mode == 'Copy':
+    second = sys.argv[3]
+    need(second!=serial and len(second)==20 and second.startswith('vol'))
+    from time import monotonic as clock
+    began=clock()
+    (name,) = [p.parent.parent.name for p in pathlib.Path('/sys/block').glob('nvme*/device/serial')
+               if p.read_text().strip()==second]
+    dest='/dev/'+name
+    need(run('lsblk','-nrbo','SIZE',dest)==str(32<<30))
+    need(not run('lsblk','-nro','FSTYPE,MOUNTPOINTS',dest))
+    need(not run('sudo','-n','wipefs','-n','-o','TYPE','--noheadings',dest))
+    place=pathlib.Path('/data/smaller-copy')
+    run('sudo','-n','mkdir','--mode=0755',str(place))
+    run('sudo','-n','mkfs.ext4','-m','0',dest)
+    run('sudo','-n','mount','-o','noatime',dest,str(place))
+    need(place.is_mount() and run('findmnt','-nr','-o','SOURCE','--target',str(place))==dest)
+    start=clock()
+    run('sudo','-n','cp','-a','--',str(folder),str(place))
+    os.sync()
+    copied=clock()
+    def manifest(base):
+        rows={}
+        for f in sorted(base.rglob('*')):
+            s=f.lstat()
+            attrs={x:os.getxattr(f,x,follow_symlinks=False).hex() for x in os.listxattr(f,follow_symlinks=False)}
+            value=None
+            if f.is_symlink():
+                value=os.readlink(f)
+            elif f.is_file():
+                with f.open('rb') as stream:
+                    value=hashlib.file_digest(stream,'sha256').hexdigest()
+            rows[str(f.relative_to(base))]=[s.st_uid,s.st_gid,s.st_mode,s.st_mtime_ns,s.st_nlink,attrs,value]
+        need(len(rows)>30 and os.path.samefile(base/'build me.py',base/'hard link'))
+        return rows
+    left=manifest(folder)
+    need(left==manifest(place/'trial'))
+    done=clock()
+    print('Copy',len(left),round(copied-start,2),round(done-copied,2),round(done-began,2))
+    sys.exit()
 known={}
 if mode == 'Fill':
     need(not saved.exists() and not (set(os.listdir(root))-{'lost+found'}))
@@ -78,9 +122,13 @@ if mode == 'Fill':
     os.sync()
 if mode == 'Trim':
     need(folder.is_dir() and not folder.is_symlink() and saved.is_file())
-    for i in range(20):
-        f=folder/('part'+str(i))
-        need(f.is_file() and not f.is_symlink() and f.stat().st_size==1<<30)
+    baseline=json.loads(saved.read_text())
+    targets=[folder/('part'+str(i)) for i in range(20)]
+    for f in targets:
+        s=f.lstat()
+        need(stat.S_ISREG(s.st_mode) and s.st_size==1<<30 and s.st_nlink==1)
+        need(baseline[str(f.relative_to(root))][:7]==[s.st_uid,s.st_gid,s.st_mode,s.st_mtime_ns,s.st_ctime_ns,s.st_ino,1])
+    for f in targets:
         f.unlink()
     os.sync()
     print('Trimmed',int(subprocess.call(['sudo','-n','fstrim',str(root)],
@@ -373,6 +421,7 @@ class Trial:
         require(not self.machine or row["InstanceId"] == self.machine)
         self.machine = row["InstanceId"]
         self.root = row["RootDeviceName"]
+        self.attached = [x["Ebs"]["VolumeId"] for x in row["BlockDeviceMappings"] if x["DeviceName"] != self.root]
         self.zone = row["Placement"]["AvailabilityZone"]
         return row["State"]["Name"]
 
@@ -408,7 +457,7 @@ class Trial:
         self.device = a["Device"]
         return row["VolumeId"]
 
-    def guest(self, mode: str, volume: str) -> None:
+    def guest(self, mode: str, volume: str, second: str = "") -> None:
         self.stage = mode
         if self.dry:
             self.say(f"Call ssh <verified host> {mode} {volume}")
@@ -417,6 +466,9 @@ class Trial:
         serial = volume.replace("-", "")
         alias = f"{self.project}-{self.host}.{self.project}.project.agentspace"
         command = f"agentspace-touch -- python3 - {mode} {serial}"
+        if mode == "Copy":
+            require(self.arm == "l1" and re.fullmatch(r"vol-[a-f0-9]{17}", second) is not None)
+            command += " " + second.replace("-", "")
         data = LINUX
         if self.win:
             wrapper = f"& ([scriptblock]::Create([Console]::In.ReadToEnd())) -Mode {mode} -Serial {serial}"
@@ -470,7 +522,10 @@ class Trial:
         require(
             result.returncode == 0
             and re.fullmatch(
-                {"Mount": "Mounted", "Trim": "Trimmed [01]"}.get(mode, r"Verified [1-9][0-9]* [0-9.]+"), value
+                {"Mount": "Mounted", "Trim": "Trimmed [01]", "Copy": r"Copy [0-9]+ [0-9.]+ [0-9.]+ [0-9.]+"}.get(
+                    mode, r"Verified [1-9][0-9]* [0-9.]+"
+                ),
+                value,
             )
             is not None
         )
@@ -510,6 +565,300 @@ class Trial:
 
         self.wait(state, "completed")
         return snap
+
+    def returned(self) -> str:
+        """Bind the returned volume to its completed snapshot, original data disk and exact machine."""
+        require(self.instance() == "running")
+        disks = self.aws("describe-volumes", "--filters", *[f"Name=tag:{k},Values={v}" for k, v in self.labels.items()])
+        originals = self.aws(
+            "describe-snapshots",
+            "--owner-ids",
+            "self",
+            "--filters",
+            f"Name=tag:project,Values={self.project}",
+            "Name=tag:trial-role,Values=full",
+        )
+        current = self.aws(
+            "describe-volumes",
+            "--filters",
+            f"Name=tag:project,Values={self.project}",
+            "Name=tag:trial-role,Values=return",
+        )
+        if self.dry:
+            self.zone = "<zone>"
+            return "<restored>"
+        (source,) = disks["Volumes"]
+        (snapshot,) = originals["Snapshots"]
+        (disk,) = current["Volumes"]
+        require(
+            self.labels.items() <= tags(source).items()
+            and tags(source)["agentspace-letter" if self.win else "agentspace-name"]
+            == ("D" if self.win else "kept-files")
+            and source["Size"] == 64
+            and source["State"] == "available"
+            and not source["Attachments"]
+        )
+        require(
+            self.mark("full").items() <= tags(snapshot).items()
+            and snapshot["VolumeId"] == source["VolumeId"]
+            and snapshot["State"] == "completed"
+        )
+        require(
+            self.mark("return").items() <= tags(disk).items()
+            and disk["SnapshotId"] == snapshot["SnapshotId"]
+            and disk["Size"] == 64
+        )
+        (attachment,) = disk["Attachments"]
+        require(
+            attachment["InstanceId"] == self.machine
+            and attachment["Device"] != self.root
+            and attachment["State"] == "attached"
+            and not attachment["DeleteOnTermination"]
+        )
+        require(self.attached == [disk["VolumeId"]])
+        return disk["VolumeId"]
+
+    def secondary(self) -> str:
+        result = self.aws(
+            "create-volume",
+            "--volume-type",
+            "gp3",
+            "--iops",
+            "3000",
+            "--throughput",
+            "125",
+            "--encrypted",
+            "--size",
+            "32",
+            "--availability-zone",
+            self.zone,
+            "--tag-specifications",
+            self.spec("volume", "second"),
+        )
+        second = "<second>" if self.dry else result["VolumeId"]
+        self.aws("wait", "volume-available", "--volume-ids", second)
+        if not self.dry:
+            row = self.checked(second, "second")
+            require(not row.get("SnapshotId") and row["State"] == "available")
+        self.aws(
+            "attach-volume",
+            "--volume-id",
+            second,
+            "--instance-id",
+            self.machine,
+            "--device",
+            "xvdg" if self.win else "/dev/sdg",
+        )
+        self.aws("wait", "volume-in-use", "--volume-ids", second)
+        return second
+
+    def checked(self, volume: str, role: str) -> dict[str, Any]:
+        (row,) = self.aws("describe-volumes", "--volume-ids", volume)["Volumes"]
+        require(row["VolumeId"] == volume)
+        self.validate_disk(row, role)
+        return row
+
+    def drop(self, volume: str, role: str) -> None:
+        require(self.arm in ("l3", "w3"))
+        self.detach(volume, role)
+        self.delete_detached(volume, role)
+
+    def detach(self, volume: str, role: str) -> None:
+        require(role in ("second", "return"))
+        require(self.instance() == "stopped" or self.dry)
+        if not self.dry:
+            require(volume in self.attached)
+            (item,) = self.checked(volume, role)["Attachments"]
+            require(self.is_data(item))
+        self.aws("detach-volume", "--instance-id", self.machine, "--volume-id", volume)
+        self.aws("wait", "volume-available", "--volume-ids", volume)
+
+    def delete_detached(self, volume: str, role: str) -> None:
+        if not self.dry:
+            row = self.checked(volume, role)
+            require(
+                row["State"] == "available"
+                and not row["Attachments"]
+                and self.instance() == "stopped"
+                and volume not in self.attached
+            )
+        self.aws("delete-volume", "--volume-id", volume)
+
+        def gone() -> str:
+            result = self.aws("describe-volumes", "--filters", "Name=volume-id,Values=" + volume)
+            if self.dry or not result["Volumes"]:
+                return "gone"
+            (last,) = result["Volumes"]
+            require(last["VolumeId"] == volume)
+            return "gone" if last["State"] in ("deleting", "deleted") else "present"
+
+        self.wait(gone, "gone")
+
+    def inventory(self) -> dict[str, str]:
+        """Refuse the entire arm if even one owned resource cannot be placed."""
+        owned: dict[str, str] = {}
+        trial = f"Name=tag:project,Values={self.project}"
+        disks = self.aws("describe-volumes", "--filters", trial)
+        source = self.aws(
+            "describe-volumes", "--filters", *[f"Name=tag:{k},Values={v}" for k, v in self.labels.items()]
+        )
+        snaps = self.aws("describe-snapshots", "--owner-ids", "self", "--filters", trial)
+        if self.dry:
+            return {k: f"<{k}>" for k in ("return", "second", "ten", "full", "original")}
+        for row in source["Volumes"]:
+            self.original(row)
+            if row["State"] in ("deleting", "deleted"):
+                continue
+            require("original" not in owned and not row["Attachments"] and row["State"] == "available")
+            owned["original"] = row["VolumeId"]
+        for row in disks["Volumes"]:
+            role = tags(row)["trial-role"]
+            require(role in ("return", "second") and role not in owned)
+            self.validate_disk(row, role)
+            if row["State"] in ("deleting", "deleted"):
+                continue
+            require(row["State"] in ("available", "in-use"))
+            if row["Attachments"]:
+                (item,) = row["Attachments"]
+                require(row["State"] == "in-use" and self.is_data(item))
+            else:
+                require(row["State"] == "available")
+            owned[role] = row["VolumeId"]
+        for row in snaps["Snapshots"]:
+            role = tags(row)["trial-role"]
+            require(role in ("full", "ten") and role not in owned)
+            require(
+                self.mark(role).items() <= tags(row).items()
+                and row["State"] == "completed"
+                and row["VolumeSize"] == 64
+                and re.fullmatch("snap-[a-f0-9]{17}", row["SnapshotId"]) is not None
+            )
+            parent = "original" if role == "full" else "return"
+            require(parent not in owned or owned[parent] == row["VolumeId"])
+            owned[role] = row["SnapshotId"]
+        require(len(set(owned.values())) == len(owned))
+        require(set(self.attached) <= set(owned.values()))
+        return owned
+
+    def is_data(self, attachment: dict[str, Any]) -> bool:
+        return bool(
+            attachment["InstanceId"] == self.machine
+            and attachment["State"] == "attached"
+            and attachment["Device"] != self.root
+            and not attachment["DeleteOnTermination"]
+        )
+
+    def original(self, row: dict[str, Any]) -> None:
+        label = tags(row)
+        require(
+            self.labels.items() <= label.items()
+            and row["Size"] == 64
+            and label["agentspace-letter" if self.win else "agentspace-name"] == ("D" if self.win else "kept-files")
+            and not any(k in label for k in ("trial-role", "agentspace-kept", "agentspace-copy"))
+            and re.fullmatch("vol-[0-9a-f]{17}", row["VolumeId"]) is not None
+        )
+
+    def validate_disk(self, row: dict[str, Any], role: str) -> None:
+        if role == "original":
+            self.original(row)
+            return
+        require(
+            role in ("return", "second")
+            and re.fullmatch("vol-[0-9a-f]{17}", row["VolumeId"]) is not None
+            and row["Size"] == (64 if role == "return" else 32)
+            and self.mark(role).items() <= tags(row).items()
+            and not any(k.startswith("agentspace-") for k in tags(row))
+        )
+
+    def clean_up(self) -> None:
+        state = self.instance()
+        require(state in ("running", "stopped"))
+        owned = self.inventory()
+        if state == "running":
+            self.power(False)
+        require(self.inventory() == owned)
+        for role in ("second", "return", "ten", "full", "original"):
+            if role not in owned:
+                continue
+            identity = owned[role]
+            require(self.instance() == "stopped" or self.dry)
+            require(self.inventory() == owned or self.dry)
+            if role in ("ten", "full"):
+                self.aws("delete-snapshot", "--snapshot-id", identity)
+
+                def missing(snap: str = identity) -> str:
+                    rows = self.aws(
+                        "describe-snapshots", "--owner-ids", "self", "--filters", "Name=snapshot-id,Values=" + snap
+                    )
+                    return "gone" if self.dry or not rows["Snapshots"] else "present"
+
+                self.wait(missing, "gone")
+            else:
+                if role != "original" and (self.dry or identity in self.attached):
+                    self.detach(identity, role)
+                self.delete_detached(identity, role)
+            del owned[role]
+            if not self.dry:
+                self.say(f"Confirmed gone {role}")
+        require(self.dry or (self.instance() == "stopped" and not self.inventory()))
+        if not self.dry:
+            self.say("Trial storage gone")
+
+    def boot(self, expected: int) -> None:
+        self.power(True)
+        if self.dry:
+            self.say("Call ssh <verified host> echo TrialBooted")
+            return
+        alias = f"{self.project}-{self.host}.{self.project}.project.agentspace"
+        for _ in range(12):
+            result = subprocess.run(
+                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "--", alias, "echo TrialBooted"],
+                capture_output=True,
+                timeout=180,
+                check=False,
+            )
+            if result.returncode == 0 and result.stdout.strip() == b"TrialBooted":
+                break
+            time.sleep(5)
+        else:
+            raise RuntimeError("No boot confirmation")
+        require(self.instance() == "running")
+        require(len(self.attached) == expected)
+        self.say(f"H23 SSH passed with {expected} data disks")
+
+    def follow(self) -> None:
+        disk = self.returned()
+        if self.arm[-1] == "4":
+            self.power(False)
+            start = time.monotonic()
+            self.power(True)
+            self.mount(disk)
+            self.say(f"Baseline start to mount {time.monotonic() - start:.1f}s")
+        if self.arm[-1] == "3":
+            second = self.secondary()
+            self.power(False)
+            require(self.dry or sorted(self.attached) == sorted([disk, second]))
+            self.drop(disk, "return")
+            self.boot(1)
+            self.power(False)
+            self.drop(second, "second")
+            self.boot(0)
+        elif self.arm == "l1":
+            second = self.secondary()
+            self.guest("Copy", disk, second)
+            self.power(False)
+        elif self.arm[-1] in "24":
+            self.guest("Trim", disk)
+            self.power(False)
+            if not self.dry:
+                require(self.checked(disk, "return")["Attachments"][0]["InstanceId"] == self.machine)
+            self.snapshot(disk, "ten")
+        else:
+            self.power(False)
+            start = time.monotonic()
+            self.power(True)
+            self.mount(disk)
+            self.say(f"Baseline start to mount {time.monotonic() - start:.1f}s")
 
     def measure(self) -> None:
         require(self.instance() == "running")
@@ -559,6 +908,12 @@ class Trial:
         self.aws("wait", "volume-in-use", "--volume-ids", restored)
         self.say(f"Restore before boot {time.monotonic() - started:.1f}s")
         self.power(True)
+        self.mount(restored)
+        self.say(f"Mounted from restore request {time.monotonic() - started:.1f}s")
+        self.guest("Compare", restored)
+        self.say("Q1 verified" if not self.dry else "Plan only")
+
+    def mount(self, restored: str) -> None:
         for attempt in range(10):
             try:
                 self.guest("Mount", restored)
@@ -567,9 +922,6 @@ class Trial:
                 if attempt == 9:
                     raise
                 time.sleep(5)
-        self.say(f"Mounted from restore request {time.monotonic() - started:.1f}s")
-        self.guest("Compare", restored)
-        self.say("Q1 verified" if not self.dry else "Plan only")
 
 
 def main() -> int:
@@ -577,6 +929,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--out", type=Path)
+    phase = parser.add_mutually_exclusive_group()
+    phase.add_argument("--clean-up", action="store_true", help="Remove trial storage before stack retirement")
+    phase.add_argument("--after", type=Path, help="Run follow-up measurements on the successful arms of this first log")
     parser.add_argument("--arms", nargs="+", choices=ARMS, default=ARMS)
     args = parser.parse_args()
     require(len(set(args.arms)) == len(args.arms))
@@ -588,7 +943,19 @@ def main() -> int:
     def run(arm: str) -> bool:
         trial = Trial(arm, args.dry_run, None if args.dry_run else args.out)
         try:
-            trial.measure()
+            if args.clean_up:
+                trial.clean_up()
+            elif args.after:
+                if not args.dry_run:
+                    lines = args.after.read_text(encoding="utf-8").splitlines()
+                    require(
+                        sum(bool(re.fullmatch(rf"Trial {arm} [+][0-9.]+s Q1 verified", line)) for line in lines) == 1
+                    )
+                trial.follow()
+            else:
+                trial.measure()
+                if args.dry_run:
+                    trial.follow()
         except Exception as exc:  # noqa: BLE001  # Raw subprocess exceptions include identifiers.
             trial.say(f"Failed {trial.stage} {type(exc).__name__}")
             return False
