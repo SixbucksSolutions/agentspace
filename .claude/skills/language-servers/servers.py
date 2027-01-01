@@ -222,7 +222,7 @@ LANGUAGES = [
         "TOML",
         "toml",
         (".toml",),
-        **program("tombi", f"tombi-cli-1.12.9-{install.machine()}-unknown-linux-musl/tombi", "lsp", "--offline"),
+        **program("tombi", f"tombi-cli-1.12.10-{install.machine()}-unknown-linux-musl/tombi", "lsp", "--offline"),
         settles=True,
     ),
     Language(
