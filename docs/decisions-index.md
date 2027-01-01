@@ -626,6 +626,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D242] Q3, Q4 **Holds.** No managed database, load balancer, container fleet or web console; each release `blocks` the next. **Before you** propose a feature.
 - [D242] Q2 **Changed by [D243], [D246], [D252].** The order of releases after v1.18, by value, and why each is where it is. **Before you** reorder releases.
 - [D246] T5 **Changed by [D267].** v1.20 is #0641; v1.21 to v1.25: #0658, #0640, #0615, #0643, #0614. **Before you** number one.
+- [D270] R3 **Holds.** Each release is blocked by the one before it on the board, the last one too. **Before you** add, move or renumber a release.
 - [D270] R1, R2 **Holds.** v1.27 is #0762, Consistent & Coherent Secrets, whose scope is Terry's to say; v1.28 to v1.34: #0338, #0626, #0645, #0337, #0642, #0622, #0659. **Before you** number a release or plan v1.27.
 - [D267] B1, B3, B4 **Changed by [D270].** v1.26 is #0754, boot disks on a diet, and the releases after it moved up one. **Before you** number one.
 - [D261] G10, G16 **Holds.** A project's folder in S3 is #0338's, and sign-ins that a new host gets by itself are in no release until a maker offers one. **Before you** plan either.
