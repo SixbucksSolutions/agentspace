@@ -82,6 +82,7 @@ pub(crate) fn ensure_for_run(
     };
     boot_disk::begin_return(&target)?;
     if cached.is_some() && present(&target)? {
+        boot_disk::finish_return(&target)?;
         return Ok(boot_disk::Back::WasThere);
     }
     let current = boot_disk::instance_id(&Lookup(aws), target.region, target.stack)?;

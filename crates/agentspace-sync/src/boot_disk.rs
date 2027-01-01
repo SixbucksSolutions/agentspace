@@ -108,10 +108,15 @@ pub fn bring_back(host: &Host<'_>) -> Result<Back, Failure> {
         };
         log(host, "back", gib);
     }
+    finish_return(host)?;
+    Ok(back)
+}
+
+pub(crate) fn finish_return(host: &Host<'_>) -> Result<(), Failure> {
     if !note::save(host, None, "back") {
         return Err(fail("The boot disk return could not be recorded."));
     }
-    Ok(back)
+    Ok(())
 }
 
 pub fn read(host: &Host<'_>) -> State {

@@ -35,6 +35,8 @@ struct Machine {
     stack: Cell<&'static str>,
     saved: Cell<bool>,
     initial: &'static str,
+    reads: Cell<u32>,
+    unavailable: Cell<bool>,
     vanish: bool,
     probe: Cell<bool>,
 }
@@ -59,6 +61,8 @@ impl Machine {
             stack: Cell::new("UPDATE_COMPLETE"),
             saved: Cell::new(true),
             initial: "stopped",
+            reads: Cell::new(0),
+            unavailable: Cell::new(false),
             vanish: false,
             probe: Cell::new(false),
         };
@@ -323,6 +327,13 @@ fn snapshot() -> String {
 impl Aws for Machine {
     fn call(&self, call: &Call<'_>) -> Result<Value, AwsError> {
         let args = call.args;
+        if args.contains(&"--no-paginate") {
+            self.locked();
+            self.reads.set(self.reads.get() + 1);
+            if self.unavailable.get() {
+                return Err(AwsError::Failed("No answer".into()));
+            }
+        }
         assert!(call.region == "us-east-2");
         if call.service == "cloudformation" {
             assert!(
@@ -561,10 +572,16 @@ fn a_busy_lock_leaves_sync_and_bootstrap_to_the_normal_start_gate() {
         let _held = agentspace_hosts::try_run_lock_keyed(&host.home.ctx().home, &host.key)
             .unwrap()
             .unwrap();
-        assert!(
-            host.command(command)
-                .is_err_and(|e| e.message.contains("was not started"))
-        );
+        for state in ["stopped", "stopping"] {
+            host.initial = state;
+            for disk in [Disk::Away, Disk::Attached] {
+                host.disk.set(disk);
+                assert!(
+                    host.command(command)
+                        .is_err_and(|e| e.message.contains("was not started"))
+                );
+            }
+        }
         host.initial = "running";
         host.disk.set(Disk::Verified);
         assert!(
@@ -589,4 +606,19 @@ fn a_terminated_machine_cannot_start_or_take_its_saved_boot_disk() {
         host.still_pending();
         assert!(host.events.borrow().is_empty());
     }
+}
+
+#[test]
+fn a_failed_boot_read_is_tried_again_and_a_present_root_costs_one_read() {
+    let host = Machine::new();
+    host.disk.set(Disk::Verified);
+    host.unavailable.set(true);
+    assert!(host.command(Command::Provision).is_err());
+    host.still_pending();
+    assert!(host.events.borrow().is_empty());
+    assert_eq!(host.reads.replace(0), 1);
+    host.unavailable.set(false);
+    host.until_started(Command::Provision);
+    assert_eq!(host.reads.get(), 1);
+    assert_eq!(*host.events.borrow(), ["deploy", "start"]);
 }
