@@ -5,11 +5,50 @@ RFC 2119 keywords; the capitals are load-bearing. Written anew on 2026-12-31, fo
 ## Where it stands on 2026-12-31
 
 - **v1.24 (#0643), a project helps itself, is installed since 5:34am and in Completed since 10:06am,** with its ten stories. Its records are [runs/v1.24-t01.md](runs/v1.24-t01.md) and [runs/v1.24-t02.md](runs/v1.24-t02.md), and its rulings S1 to S19 are at the end of D262. No dev lead runs, no test host is left, and `milestones.json` holds none.
-- **v1.25 is laid out since the same day, by D265 (its design) and D266 (its layout),** on Terry's word: #0740 to #0750 in Ready For Work, #0614 still in Backlog. **Nothing is built, no machine is made, and he has not turned the key.** What follows was written before the layout. Where it and D265 or D266 differ, they are right.
-- **When the key comes** (D266 L2): read D265, D266 and the eleven cards, move #0614 and T01's cards to In Progress with the milestones, take the second host, and start seven leads by architect.md, "Dev leads in Codex". The cards' text and what made them are in `/data/d/briefs/v1.25/`. The leads' common brief and prompts are not written: `/data/d/briefs/v1.24/` has the models.
+- **v1.25 is laid out since the same day, by D265 (its design) and D266 (its layout),** on Terry's word: #0740 to #0750 in Ready For Work, #0614 in Backlog. What follows "Start here" was written before the layout. Where it and D265 or D266 differ, they are right.
+- **Terry has turned the key:** he said so to the architect, by 10:16pm on 2026-12-31, and gave the keeper the text below. "Run it" says what to do.
 - **His goal for the plan:** v1.25's programs on his laptop in the least wall-clock time, with AWS resources "to prudently optimize for wall clock time".
 - **Your host at 11:12am was an `xl`,** 16 CPUs and 30 GiB, on a lease that ends at 6:37pm. An hour with no sign of life ends it sooner. It has no `/data/fast-scratch`, and its boot disk is 78% full (2.4 GB free), so a build belongs on `/data/d`. That is enough to plan on: `uv run check.py` takes 40 to 75 seconds.
 - **Dev leads, writers and reviewers run on Astra/high in Codex, fast,** by his standing order of that day (AGENTS.md, "Models by role"). Do not ask for it again.
+
+## Run it
+
+**The key, whole, as Terry gave it to the keeper.** It covers both turns, the hosts, the retires and the install. The architect MUST NOT ask him again for anything in it.
+
+```text
+KEY for agentspace v1.25 (#0614). My yes to all of this, ahead of time. The details are in docs/decisions.md, D265 and D266.
+
+Do now, in this order:
+1. Resize the architect's host to 4xl with --fast-scratch, up to 24h. It ends the architect's session; I know.
+2. Make 36 Windows test hosts at xl in agentspace-tests, named 0614-win-NN-tests: 24 at once, 12 right behind. The architect names two of them for --fast-scratch. I accept Microsoft's license for their Build Tools. They sleep when there is nothing to run.
+3. Send docs/v1.25-keeper-message.md to every project's keeper.
+4. When the architect's host answers, send the architect's session this whole text: it is my start for both turns. If nothing comes back in 5 minutes, ask me to open that session and type Start.
+
+Also yes to:
+- One more linux/arm64 host for checks, 2xl with --fast-scratch, made by the architect.
+- Up to 24 throwaway hosts at one time, Linux and Windows, projects v0614-..., no GPU, with their disks and snapshots.
+- Retire every one of these hosts, with disks and snapshots, when its last use is over and within 6 hours of being made. You need no further word from me for each.
+- Install v1.25 and restart the keeper program as soon as D266 L6 is met: the live check says yes, main is the tree it ran on, no lease is pending, and the dry run on my real leases deletes nothing. Then sync the running hosts.
+- Afterwards, put the architect's host back to m with 16 GiB.
+
+My decisions:
+- agentspace may delete a project's data disks by itself, by D265: at the last release for each disk that no release named, and at a lease's end for all. An hour of silence only stops the host; its disks stay until that lease's end.
+- Each project gets this only after the install, once its keeper has confirmed that its release lines name what to keep. You turn it on then, without asking me. New projects have it from the start. agentspace's own project waits until /data/d has a name.
+- A kept disk becomes a snapshot while its host is off, and comes back at the size it had, not cut to under 1 GB free.
+- --fast-scratch keeps working for one more release.
+```
+
+**What is done and what is not:** the cards, the plan and the keeper's message to the projects are there. The leads' common brief, their pins and their prompts are not written. No milestone is set, and no card has moved.
+
+1. **Look at the host first:** `nproc` says 64, and `/data/fast-scratch` is mounted. When it does not, the keeper's resize is still to come, and it will end this session's program: ask `Agentspace Inception keeper (laptop)` where it stands, and start no lead before it.
+2. **Read** D265 and D266 whole, the eleven cards, and [architect.md](architect.md): "Running a turn", "Dev leads in Codex", "AWS resources that cut the time to production". D261, D262 and [runs/v1.24-t01.md](runs/v1.24-t01.md) are the model of a run like this one.
+3. **Take the second host at once,** since it needs nobody: `agentspace lease create --host 0614-check-runs --platform linux/arm64 --size 2xl --fast-scratch --ttl 12h --wait`, after `agentspace guide`. Renew both leases before they end.
+4. **Write the brief, the pins and the seven prompts** from `/data/d/briefs/v1.24/` (`common.md`, `codex.md`, `pins.md`, `make_prompts.py`, `run-lead.sh`, `turn-watch.py`, and the check and merge scripts) into `/data/d/briefs/v1.25/`. They name the folder `/data/d/briefs/v0643` and hosts `v0643-`: it is `v0614` now. Try `uv run check.py` in Codex's sandbox, and the mail's watch with a line of your own.
+5. **Start T01's seven leads,** each Astra/high, in Codex, fast. Once they run: #0614 and T01's seven cards to In Progress, `v1.25` (cap 5.5 hours) and `v1.25-T01` (cap 3) into `scripts/milestones.json`, and a message to the keeper.
+6. **Ask the keeper, in one message,** for the relay to the Windows hosts, which two of them get an NVMe disk (T01-S02's trial), and the 8 hosts for T01-S07's numbers.
+7. **Keep this order:** #0740 is merged first, as soon as it is green. #0746's first answer can stop #0743 and T02. The whole Windows list runs on the first stack that compiles. Each lead sends its "FIRST" list before it builds on it.
+8. **T02's four start by themselves** when T01 is merged. Its last stack gets the live check and both whole runs before its merge (D266, "What sets the pace").
+9. **The install is the keeper's** when D266 L6 is met. Then L7, the run records, the retires read back from AWS, and the epic to Ready For Review.
 
 ## Start here
 
