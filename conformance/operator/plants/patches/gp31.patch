@@ -2,12 +2,12 @@ diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-dri
 index da56987..ce6dd53 100644
 --- a/crates/agentspace-driver-ec2/src/pending.rs
 +++ b/crates/agentspace-driver-ec2/src/pending.rs
-@@ -205,7 +205,7 @@ pub fn place_plain(
-     key: &HostKey,
+@@ -205,7 +205,7 @@ pub(super) fn place_plain_after_end(
      ready: &HashSet<String>,
+     end: Option<i64>,
  ) -> Result<PendingPlaced, Failure> {
--    place_those(ctx, key, ready, &|r| r.gpu.is_none())
-+    place_those(ctx, key, ready, &|_| true)
+-    place_those(ctx, key, ready, end, &|r| r.gpu.is_none())
++    place_those(ctx, key, ready, end, &|_| true)
  }
  
  /// [`place_pending`]'s steps 1 to 3, for the `pending` leases of the host `key` that `takes` takes.

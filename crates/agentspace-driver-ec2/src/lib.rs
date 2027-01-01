@@ -500,5 +500,5 @@ pub fn place_plain_after_end(
     ready: &HashSet<String>,
     end: Option<i64>,
 ) -> Result<PendingPlaced, Failure> {
-    pending::place_those(ctx, key, ready, end, &|r| r.gpu.is_none())
+    pending::place_plain_after_end(ctx, key, ready, end)
 }

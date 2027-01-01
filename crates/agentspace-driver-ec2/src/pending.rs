@@ -211,7 +211,16 @@ pub fn place_plain(
     key: &HostKey,
     ready: &HashSet<String>,
 ) -> Result<PendingPlaced, Failure> {
-    place_those(ctx, key, ready, None, &|r| r.gpu.is_none())
+    place_plain_after_end(ctx, key, ready, None)
+}
+
+pub(super) fn place_plain_after_end(
+    ctx: &Context,
+    key: &HostKey,
+    ready: &HashSet<String>,
+    end: Option<i64>,
+) -> Result<PendingPlaced, Failure> {
+    place_those(ctx, key, ready, end, &|r| r.gpu.is_none())
 }
 
 /// [`place_pending`]'s steps 1 to 3, for the `pending` leases of the host `key` that `takes` takes.

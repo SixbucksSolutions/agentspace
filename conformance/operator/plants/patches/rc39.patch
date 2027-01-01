@@ -39,7 +39,7 @@ diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/ru
          }
      }
 @@ -643,6 +624,30 @@ fn execute_with(
-         }
+         storage::check(input, &hosts, &leases, aws, &mut run)?;
      }
  
 +    for (index, instance_id, stop_at) in stops {
