@@ -63,7 +63,7 @@ if mode == 'Fill':
     odd.parent.mkdir(parents=True)
     odd.write_bytes(os.urandom(4097))
     acl = struct.pack('<I',2)+b''.join(struct.pack('<HHI',tag,perm,uid)
-        for tag,perm,uid in [(1,6,-1),(2,4,65534),(4,0,-1),(16,4,-1),(32,0,-1)]
+        for tag,perm,uid in [(1,6,-1),(2,4,os.getuid()),(4,0,-1),(16,4,-1),(32,0,-1)]
         for uid in [uid & 0xffffffff])
     os.setxattr(odd,'system.posix_acl_access',acl)
     need(os.getxattr(odd,'system.posix_acl_access')==acl)
