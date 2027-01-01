@@ -133,6 +133,7 @@ impl On<'_> {
         warned: &'a std::cell::Cell<bool>,
     ) -> HostDisks<'a> {
         HostDisks {
+            after_end: self.tools.end,
             warned,
             aws: self.aws,
             region: self.region,

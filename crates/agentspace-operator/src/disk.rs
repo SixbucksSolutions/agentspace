@@ -81,6 +81,7 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
         return end(parts, host, dry_run);
     }
     let disks = HostDisks {
+        after_end: None,
         aws: parts.aws,
         region: &host.region,
         say: parts.say,

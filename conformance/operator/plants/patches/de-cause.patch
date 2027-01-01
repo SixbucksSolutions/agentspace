@@ -1,10 +1,7 @@
---- a/crates/agentspace-sync/src/disks_end/hold.rs
-+++ b/crates/agentspace-sync/src/disks_end/hold.rs
-@@ -58,6 +58,5 @@
-         lease_on_host(r, key)
-             && r.expires_at.as_deref().and_then(parse_time) == Some(due)
--            && (r.silent
--                || r.released_at
-+            && (r.released_at
-                     .as_deref()
-                     .and_then(parse_time)
+--- a/crates/agentspace-state/src/ends.rs
++++ b/crates/agentspace-state/src/ends.rs
+@@ -216,3 +216,3 @@
+             old,
+-            by_clock: !explicit && expiry.is_some(),
++            by_clock: !explicit && expiry.is_some() && !r.silent,
+             retain: if explicit { &r.retain } else { &[] },

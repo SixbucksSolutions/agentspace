@@ -38,7 +38,7 @@ use std::fmt;
 
 pub use atomic::{WriteFailure, write_atomically, write_atomically_within};
 pub use echo::{EchoStays, StdinConsole, SystemConsole, Unseen, with_stdin_echo_off};
-pub use ends::{DisplayEnd, Ends, display_end, ends, ends_before_run};
+pub use ends::{DisplayEnd, Ends, display_end, end_needs_clock, ends, ends_before_run};
 pub use github::{
     GithubToken, StateFailure, github_token, github_token_path, is_github_token,
     remove_github_token, store_github_token,

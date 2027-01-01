@@ -93,6 +93,11 @@ fn ending_once_per_host_and_end_in_one_read_per_region() {
             lease["expires_at"] = json!(format_time(NOW + 7200));
         }
         pass(&leases);
+        let mut temporary = leases.to_vec();
+        let mut pending = lease_on("linux/arm64", "pending", None);
+        pending["disks_end"] = json!(true);
+        temporary.push(pending);
+        pass(&temporary);
         pass(&leases);
         let log = std::fs::read_to_string(&path).unwrap();
         assert!(log.starts_with("A keeper line\nTorn\n"));

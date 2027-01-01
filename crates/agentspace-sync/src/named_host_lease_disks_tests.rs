@@ -16,6 +16,7 @@ fn named_host_disk_gate_uses_the_supplied_stack_before_any_change() {
     case.stack.set(Some(Ok("UPDATE_IN_PROGRESS")));
     let key = HostKey::named(PROJECT, LINUX.0, "build");
     let disks = HostDisks {
+        after_end: None,
         aws: &case,
         region: REGION,
         say: &FakeSay::default(),

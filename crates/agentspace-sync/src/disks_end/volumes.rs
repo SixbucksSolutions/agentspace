@@ -23,6 +23,7 @@ pub(super) struct Volume {
     pub id: String,
     pub gib: i64,
     pub created: i64,
+    pub after_end: Option<i64>,
     pub attached: bool,
     pub origin: Option<String>,
 }
@@ -62,16 +63,16 @@ pub(super) fn read(
         if !ids.insert(id) {
             return Err(VOLUME);
         }
-        let name = name_of(host, row)?;
+        let identity = identity_of(host, row)?;
         // A sibling's resource is normally ignored. A single source
         // claimed on both sides of the host boundary is a contradiction.
         if snapshots
             .iter()
-            .any(|(owner, saved)| saved.volume == id && (owner == host.key) != name.is_some())
+            .any(|(owner, saved)| saved.volume == id && (owner == host.key) != identity.is_some())
         {
             return Err(TAGS);
         }
-        let Some(name) = name else {
+        let Some((name, after_end)) = identity else {
             continue;
         };
         let created = row["CreateTime"]
@@ -86,6 +87,7 @@ pub(super) fn read(
             id: id.to_string(),
             gib,
             created,
+            after_end,
             attached,
             origin: row["SnapshotId"].as_str().map(String::from),
         };
@@ -106,7 +108,7 @@ pub(super) fn read(
     Ok(volumes)
 }
 
-fn name_of<'a>(host: &Host<'_>, row: &'a Value) -> Check<Option<&'a str>> {
+fn identity_of<'a>(host: &Host<'_>, row: &'a Value) -> Check<Option<(&'a str, Option<i64>)>> {
     let mut tags = BTreeMap::new();
     for tag in row["Tags"].as_array().ok_or(TAGS)? {
         let key = tag["Key"].as_str().ok_or(TAGS)?;
@@ -133,6 +135,10 @@ fn name_of<'a>(host: &Host<'_>, row: &'a Value) -> Check<Option<&'a str>> {
     {
         return Err(TAGS);
     }
+    let after_end = tags
+        .get("agentspace-made-after")
+        .map(|at| agentspace_state::parse_time(at).ok_or(TAGS))
+        .transpose()?;
     match (
         host.key.platform.as_str(),
         tags.get("agentspace-name").copied(),
@@ -141,12 +147,12 @@ fn name_of<'a>(host: &Host<'_>, row: &'a Value) -> Check<Option<&'a str>> {
         ("windows/amd64", None, Some(letter))
             if disk_letter(letter).is_some() && letter.bytes().all(|b| b.is_ascii_uppercase()) =>
         {
-            Ok(Some(letter))
+            Ok(Some((letter, after_end)))
         }
         ("linux/arm64" | "linux/amd64", Some(name), None)
             if is_disk_name_form(name) && name != FAST_SCRATCH =>
         {
-            Ok(Some(name))
+            Ok(Some((name, after_end)))
         }
         _ => Err(TAGS),
     }

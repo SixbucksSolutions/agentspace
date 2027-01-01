@@ -164,13 +164,13 @@ fn a_release_stop_reads_the_file_again_after_waiting_out_the_tie() {
     assert_eq!(w.calls.get(), 0);
 }
 
-fn tied_expiry(seen: Option<i64>) {
+fn expiry_at(expiry: i64, seen: Option<i64>) {
     let w = World::linux();
     let mut silent = pending(&w, 2, END - 3600);
     silent["state"] = json!("released");
     silent["silent"] = json!(true);
     silent["released_at"] = json!(format_time(END - 60));
-    silent["expires_at"] = json!(END_TEXT);
+    silent["expires_at"] = json!(format_time(expiry));
     let _run = seed(&w, &[prior(&w), silent]);
     let asked = Cell::new(false);
     let time = |region: &str| {
@@ -191,18 +191,25 @@ fn tied_expiry(seen: Option<i64>) {
 
 #[test]
 fn a_silent_expiry_tied_with_an_explicit_release_still_needs_the_second_clock() {
-    tied_expiry(None);
-    tied_expiry(Some(END));
+    expiry_at(END, None);
+    expiry_at(END, Some(END));
+}
+
+#[test]
+fn an_expiry_one_second_before_the_last_release_still_needs_the_clock() {
+    expiry_at(END - 1, None);
+    expiry_at(END - 1, Some(END - 2));
+    expiry_at(END - 1, Some(END));
 }
 
 #[test]
 fn a_clock_one_second_short_of_expiry_cannot_authorize_a_tied_end() {
-    tied_expiry(Some(END - 1));
+    expiry_at(END, Some(END - 1));
 }
 
 #[test]
 fn a_clock_301_seconds_ahead_cannot_authorize_a_tied_end() {
-    tied_expiry(Some(NOW + 301));
+    expiry_at(END, Some(NOW + 301));
 }
 
 #[test]
@@ -341,4 +348,38 @@ fn a_new_run_waits_for_a_confirmed_stop_before_discarding_an_attached_disk() {
     assert!(volumes[1]["State"] == "deleting");
     assert!(volumes[0]["State"] == "in-use");
     assert!(w.snapshots.borrow().is_empty());
+}
+
+#[test]
+fn a_volume_made_after_an_end_survives_its_retry_with_a_fast_laptop_clock() {
+    for stamp in [END - 1, END, END + 1] {
+        let mut w = World::linux();
+        let mut row = prior(&w);
+        row.as_object_mut().unwrap().remove("retain");
+        let mut next = pending(&w, 2, END + 5);
+        next["disks"] = json!([{"name":CACHE,"gib":64}]);
+        let _run = seed(&w, &[row, next]);
+        // AWS reads ten seconds before the end when the laptop reads 51 after.
+        let disk = &mut w.volumes.get_mut()[1];
+        disk["CreateTime"] = json!("2025-12-31T23:59:50.000000+00:00");
+        disk["Tags"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"Key":"agentspace-made-after","Value":format_time(stamp)}));
+        apply_hold(&w.host(&no_clock), Caller::BeforeRun).unwrap();
+        assert_eq!(w.volumes.borrow()[1]["State"] == "deleting", stamp < END);
+        assert!(w.volumes.borrow()[0]["State"] == "deleting");
+    }
+}
+
+#[test]
+fn an_unreadable_generation_tag_holds_the_entire_host() {
+    let mut w = World::linux();
+    w.volumes.get_mut()[1]["Tags"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"Key":"agentspace-made-after","Value":"??"}));
+    let _run = seed(&w, &[prior(&w)]);
+    assert!(apply_hold(&w.host(&no_clock), Caller::Command).is_err());
+    assert_eq!(w.changes.get(), 0);
 }

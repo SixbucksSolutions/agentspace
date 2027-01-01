@@ -498,6 +498,14 @@ impl Aws for Case {
             call.operation,
             call.args.join(" ")
         );
+        if call.operation == "create-volume"
+            && let Some(due) = self.settled
+        {
+            assert!(line.contains(&format!(
+                "Key=agentspace-made-after,Value={}",
+                agentspace_state::format_time(due)
+            )));
+        }
         self.operations.borrow_mut().push(line);
         let answer = match call.operation {
             "describe-instances" => self.ec2.call(call).map(|mut answer| {
@@ -811,6 +819,35 @@ fn a_rejected_fifth_disk_does_not_grow_the_kept_disk() {
         case.volumes()[0].figures.0 == 64,
         "An unsatisfiable lease grew the kept disk"
     );
+}
+
+#[test]
+fn a_pending_sibling_bridges_the_hold_even_if_its_setup_fails() {
+    let mut case = after_a_hold(LINUX, &[]);
+    case.settled = None;
+    case.kept = None;
+    let mut rows = case.leases();
+    rows[0].retain.clear();
+    let mut earlier = lease(3, LINUX, "pending", &[(LINUX.2[1], 32)]);
+    earlier.disks_end = true;
+    case.broken.borrow_mut().push((LINUX.2[1], 9));
+    earlier.created_at = "2026-12-27T10:59:00Z".to_string();
+    rows.insert(1, earlier);
+    case.write(rows);
+    case.ec2
+        .volumes
+        .borrow_mut()
+        .push(there(VOLUME, LINUX.2[0], 64).tagged("agentspace-platform", LINUX.0));
+    assert!(matches!(
+        agentspace_state::ends_before_run(&case.leases(), &case.key, agentspace_state::now()),
+        agentspace_state::Ends::Live
+    ));
+    case.run(FULL);
+    assert!(!case.is_placed(3));
+    // W15. The pending sibling protected the hold at its end. Its
+    // disk failure does not keep a plain lease from taking it over.
+    assert!(case.is_placed(2));
+    assert!(case.volumes().iter().any(|d| d.id == VOLUME));
 }
 
 fn offer_copy(case: &Case, source: &str, project: &str, state: &str) {

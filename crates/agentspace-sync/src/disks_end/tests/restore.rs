@@ -93,6 +93,7 @@ impl World {
     fn new_lease(&self, gib: Option<i32>) {
         let local = Local::default();
         let disks = HostDisks {
+            after_end: None,
             aws: self,
             region: REGION,
             say: &local,

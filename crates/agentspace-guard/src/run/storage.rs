@@ -99,15 +99,21 @@ fn notices(
             if !log.already(&key, Word::Disks, *end).map_err(log_error)? {
                 log.begin(&key, Word::Disks, *end, why).map_err(log_error)?;
             }
-        } else if let DisplayEnd::At { end, keep } = display_end(leases, &key, input.now)
-            && end > input.now
-            && end - input.now <= WARN_BEFORE
-            && !log.already(&key, Word::Ending, end).map_err(log_error)?
-        {
-            regions
-                .entry(host.region())
-                .or_default()
-                .push((index, key, end, keep));
+            continue;
+        }
+        match display_end(leases, &key, input.now) {
+            DisplayEnd::Unknown => log.uncertain(&key),
+            DisplayEnd::At { end, keep }
+                if end > input.now
+                    && end - input.now <= WARN_BEFORE
+                    && !log.already(&key, Word::Ending, end).map_err(log_error)? =>
+            {
+                regions
+                    .entry(host.region())
+                    .or_default()
+                    .push((index, key, end, keep));
+            }
+            _ => {}
         }
     }
     // A notice for an end that moved or passed closes even if the next

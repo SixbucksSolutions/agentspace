@@ -8503,7 +8503,7 @@ A doubt leaves the disks in place for the new hold and is logged. Every kept dis
 return before placement, even for a lease that names none.
 
 The caller MUST hold the host's `provision.lock` and establish the end from the whole
-lease file under its lock. A release supplies its own time. For expiry the operator MUST also
+lease file under its lock. A hold of explicit releases alone supplies its own time. If any lease in the hold ran to expiry, even before the last release, the operator MUST also
 read the unsigned HTTPS `Date` from the region's EC2 endpoint. Both clocks MUST have
 reached the end and agree within 300 seconds. A failed read gives no permission to delete.
 
@@ -8511,7 +8511,10 @@ The engine reads the current stack, its machine, data volumes and kept snapshots
 MUST be stopped or gone. Every name to keep MUST identify a disk or a saved generation of
 that host. An uncertain tag, attachment, name or time holds the whole host. Only the original
 host on a platform has no host tag. The engine MUST NOT delete a volume made at or after
-the end it is applying. A boot volume is never a data disk.
+the end it is applying. Every volume made by a run after settling an end MUST carry
+`agentspace-made-after` in its creation request, with that end in UTC to the second. A retry
+MUST leave the volume alone for that end and any earlier end even if EC2 reports an earlier
+creation time. An unreadable tag holds all the disks. A boot volume is never a data disk.
 
 For a disk to keep, `ec2 create-snapshot` sets the project, platform and applicable host
 tags together with `agentspace-kept` (name or capital letter), `agentspace-kept-volume`

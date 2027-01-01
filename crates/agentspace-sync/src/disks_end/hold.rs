@@ -7,7 +7,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use agentspace_box::Clock;
 use agentspace_hosts::{HostKey, host_dir_keyed, lease_on_host};
 use agentspace_operator_api::{CallerFailure, Failure};
-use agentspace_state::{Ends, Record, ends, ends_before_run, format_time, parse_time};
+use agentspace_state::{Ends, Record, ends, ends_before_run, format_time};
 use serde_json::{Value, json};
 
 use super::{End, Host, Mode, end};
@@ -50,24 +50,6 @@ fn held(why: &str) -> Failure {
 
 fn unreadable() -> Failure {
     held("the lease file could not be read whole.")
-}
-
-/// An expiry tied with a release still needs EC2's clock. A resize
-/// predecessor was released before its expiry and contributes no clock.
-fn cause(rows: &[Record], key: &HostKey, due: i64) -> End {
-    if rows.iter().any(|r| {
-        lease_on_host(r, key)
-            && r.expires_at.as_deref().and_then(parse_time) == Some(due)
-            && (r.silent
-                || r.released_at
-                    .as_deref()
-                    .and_then(parse_time)
-                    .is_none_or(|at| at >= due))
-    }) {
-        End::Expired(due)
-    } else {
-        End::Released(due)
-    }
 }
 
 struct LockedRows {
@@ -133,7 +115,11 @@ pub fn apply_hold(host: &Host<'_>, caller: Caller) -> Result<Outcome, Failure> {
     let Ends::Due { end: due, keep } = decision else {
         return Ok(result);
     };
-    let reason = cause(rows, host.key, due);
+    let reason = if agentspace_state::end_needs_clock(rows, host.key, host.now) {
+        End::Expired(due)
+    } else {
+        End::Released(due)
+    };
     drop(locked);
     result.end = Some(due);
     result.keep = keep;

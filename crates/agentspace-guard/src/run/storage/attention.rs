@@ -84,6 +84,15 @@ impl<'a> Notices<'a> {
         })
     }
 
+    /// A pending request can hide a deadline for one pass. Only a
+    /// known change or the passage of that deadline closes the notice.
+    pub(super) fn uncertain(&mut self, host: &HostKey) {
+        let key = (host.host_name(), Word::Ending);
+        if self.open.get(&key).is_some_and(|end| *end > self.input.now) {
+            self.open.remove(&key);
+        }
+    }
+
     /// Claim a matching notice. A changed end closes the old one before
     /// the new one opens, even if both are within the two-hour window.
     pub(super) fn already(&mut self, host: &HostKey, word: Word, end: i64) -> io::Result<bool> {

@@ -172,6 +172,7 @@ impl World {
             changed: RefCell::default(),
         };
         let disks = HostDisks {
+            after_end: None,
             aws: &self.ec2,
             region: REGION,
             say: &say,
