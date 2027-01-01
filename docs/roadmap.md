@@ -135,7 +135,7 @@ v1.1"); its plan is #0329's plan block and [plans/v1.1.json](plans/v1.1.json).
 epic is in Ready For Review. All four are installed: #0283, #0324 and #0326 ([runs/v1.1-t01.md](runs/v1.1-t01.md), The install);
 #0341 was installed at 9:00am Eastern on 2026-12-03 ([runs/v1.1-t02.md](runs/v1.1-t02.md), The install).
 
-## After v1.1: v1.2 to v1.35
+## After v1.1: v1.2 to v1.33
 
 **Terry, 2026-12-02: the Backlog is release epics, not loose cards** (D136). The architect
 triaged every card into eight releases, most pressing first. Each folds its cards in whole, and
@@ -220,8 +220,14 @@ make _actual_ long lived logins be 1.16 and push 1.16+ down"): #0337 is v1.17 an
 | **v1.31** | #0337 | **Nobody gets in who shouldn't** (D202, D232, D241): no connection from the internet reaches a host, checked at every start and by a firewall on the host (#0535), and a host that needs no token gets none | Terry, 2026-12-25 |
 | **v1.32** | #0642 | **A GPU host's desktop that is private, and says what it does** (D241): one release for all that is shown on a real GPU host with a viewer | #0571, #0570, #0572, #0601, #0602, and two finds of v1.18; #0587 went ahead to v1.19 |
 | **v1.33** | #0622 | **Tech debt** (D231 to D233, D241): scripts in Python (#0616), and loose ends | Terry, 2026-12-28: "Tech debt is usually last of my priorities" |
-| **v1.34** | #0659 | **Windows Server 2028, as soon as EC2 has it** (D246): numbered last, and moved up when Amazon's image is there | Terry, 2026-12-29 |
-| **v1.35** | #763 | **`c9a`, `m9a` and `r9a` machines, as soon as us-east-2 has them** (D271): the plain `amd64` sizes, on Linux and on Windows, and their `d` variants for a fast disk of the machine's own | Terry, 2027-01-01 |
+
+**Waiting in Blocked for a maker, with no release number** (D272). Each gets its place in the order once what it waits for is there:
+
+| Card | What | It waits for |
+|---|---|---|
+| #0659 | Windows Server 2028 (D246) | An image of it in EC2 |
+| #0692 | PowerShell 7.8, and the latest stable LTS from then on (D254) | Microsoft's general release, expected in late 2027 |
+| #0763 | `c9a`, `m9a` and `r9a` machines, and their `d` variants for a fast disk of the machine's own (D271) | Their general availability in us-east-2 |
 
 ## Someday, maybe
 

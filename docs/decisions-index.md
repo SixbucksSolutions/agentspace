@@ -122,7 +122,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D98] **Holds.** `windows/arm64` is `unsatisfiable` with `unsupported_platform` while Amazon offers no image for it. **Before you** answer for `windows/arm64`.
 - [D183] M1, M2, M5 **Holds.** Linux hosts are Ubuntu 26.04 `server-minimal`, one image setting a platform; another distribution is a profile. **Before you** change an image.
 - [D206] G3, G4 **Changed by [D217], [D249].** GPU is `windows/amd64` alone: `l4` is g6, `l40s` is g6e, in their own table, never a plain family. **Before you** add a GPU or platform.
-- [D246] T4 **Holds.** Windows Server 2028 (#0659) starts as soon as EC2 has an image, out of release order. **Before you** add a Windows version.
+- [D246] T4 **Changed by [D272].** Windows Server 2028 (#0659) waits in Blocked until EC2 has an image, and gets its place in the order then. **Before you** add a Windows version.
 - [D263] G5, G6 **Changed by [D265].** A GPU lease is told of its machine's own NVMe, and does not get it by itself; a project times its own builds. **Before you** change `--gpu` or fast scratch.
 
 ## Placing a lease, and making its host ready
@@ -626,9 +626,10 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D242] Q3, Q4 **Holds.** No managed database, load balancer, container fleet or web console; each release `blocks` the next. **Before you** propose a feature.
 - [D242] Q2 **Changed by [D243], [D246], [D252].** The order of releases after v1.18, by value, and why each is where it is. **Before you** reorder releases.
 - [D246] T5 **Changed by [D267].** v1.20 is #0641; v1.21 to v1.25: #0658, #0640, #0615, #0643, #0614. **Before you** number one.
-- [D271] **Holds.** v1.35 is #763: `c9a`, `m9a` and `r9a` and their `d` variants once us-east-2 has them generally available, and not before. **Before you** change an `amd64` type.
+- [D272] E1 to E3 **Holds.** #0659, #0692 and #0763 wait for AWS or Microsoft in Blocked, with no release number; v1.33 is the last release. **Before you** number a card that waits for a maker.
+- [D271] **Changed by [D272].** #0763: `c9a`, `m9a` and `r9a` and their `d` variants once us-east-2 has them generally available, and not before. **Before you** change an `amd64` type.
 - [D270] R3 **Holds.** Each release is blocked by the one before it on the board, the last one too. **Before you** add, move or renumber a release.
-- [D270] R1, R2 **Holds.** v1.27 is #0762, Consistent & Coherent Secrets, whose scope is Terry's to say; v1.28 to v1.34: #0338, #0626, #0645, #0337, #0642, #0622, #0659. **Before you** number a release or plan v1.27.
+- [D270] R1, R2 **Changed by [D272].** v1.27 is #0762, Consistent & Coherent Secrets, whose scope is Terry's to say; v1.28 to v1.33: #0338, #0626, #0645, #0337, #0642, #0622. **Before you** number a release or plan v1.27.
 - [D267] B1, B3, B4 **Changed by [D270].** v1.26 is #0754, boot disks on a diet, and the releases after it moved up one. **Before you** number one.
 - [D261] G10, G16 **Holds.** A project's folder in S3 is #0338's, and sign-ins that a new host gets by itself are in no release until a maker offers one. **Before you** plan either.
 
@@ -1029,3 +1030,4 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 [D269]: decisions.md#d269-v126s-layout-four-stories-at-once-then-three-and-one-real-host-by-hand-before-any-goes-by-itself
 [D270]: decisions.md#d270-v127-is-consistent--coherent-secrets-and-the-releases-after-it-move-up-one
 [D271]: decisions.md#d271-v135-is-amds-next-machines-as-soon-as-us-east-2-has-them
+[D272]: decisions.md#d272-what-waits-for-aws-or-microsoft-is-in-blocked-and-has-no-release-number

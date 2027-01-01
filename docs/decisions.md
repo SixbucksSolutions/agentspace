@@ -13451,6 +13451,14 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2027-01-01:** "do me 
 
 RFC 2119 keywords; the capitals are load-bearing. **Terry, 2027-01-01:** "add a 1.35 release to start using [cmr]9a instances when us-east-2 gets them GA", then "oh and their d variants for fast ephemeral storage".
 
-- **#763 is v1.35:** the plain `amd64` sizes, on Linux and on Windows, go from `c8a`, `m8a` and `r8a` to `c9a`, `m9a` and `r9a`. It is D127's rule of the latest generation, which binds again once AWS has them.
+- **#0763 is v1.35:** the plain `amd64` sizes, on Linux and on Windows, go from `c8a`, `m8a` and `r8a` to `c9a`, `m9a` and `r9a`. It is D127's rule of the latest generation, which binds again once AWS has them.
 - **Their `d` variants, with a fast disk of the machine's own, are for `--ephemeral-local-nvme` on `amd64`,** in place of Intel's types of today (D257 F1), where a whole real build shows that it gains. The plain sizes need not wait for them.
 - **It MUST NOT start before they are generally available in us-east-2.** #0659 blocks it on the board (D270 R3). Whether it goes ahead of its turn once they are there is asked of Terry then.
+
+## D272: what waits for AWS or Microsoft is in Blocked, and has no release number
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2027-01-01,** minutes after D270 and D271: "move 0659, 0692, and 0763 to Blocked lane and drop release number on them. We cannot start that work without AWS/MSFT releasing things, so we are blocked. We will slot in release schedule once work gets unblocked".
+
+- **E1, the three, and what each waits for:** #0659, Windows Server 2028, for an image of it in EC2; #0692, PowerShell 7.8, for its general release by Microsoft; #0763, `c9a`, `m9a` and `r9a` with their `d` variants, for their general availability in us-east-2.
+- **E2, they are no releases:** v1.33, #0622, is the last one there is, and nothing blocks it or is blocked by it but v1.32. This replaces the numbers v1.34 in D270 R2 and v1.35 in D271, and D246 T4's start out of turn.
+- **E3, once what a card waits for is there,** whoever sees it tells the architect, who brings Terry a place for it in the order of releases. A later card whose work waits on a maker's release alone MUST go to Blocked in the same way, with no number.
