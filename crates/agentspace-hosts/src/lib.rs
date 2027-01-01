@@ -84,7 +84,8 @@ pub use registry::{
     try_lock, write,
 };
 pub use runlock::{
-    RunLock, run_is_running, run_is_running_keyed, try_run_lock, try_run_lock_keyed,
+    RunLock, existing_run_lock_keyed, run_is_running, run_is_running_keyed, try_run_lock,
+    try_run_lock_keyed,
 };
 pub use runrefused::{
     DiskFault, DiskWhy, RunNote, SetupCause, is_reason_code, is_zone_name, read_run_note,

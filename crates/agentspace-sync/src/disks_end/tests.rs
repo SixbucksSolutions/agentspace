@@ -56,6 +56,7 @@ struct World {
     folder: tempfile::TempDir,
     key: HostKey,
     stack: String,
+    now: i64,
     aws_now: Cell<Option<i64>>,
     stack_state: &'static str,
     machine: &'static str,
@@ -74,6 +75,7 @@ impl World {
             folder: tempfile::tempdir().unwrap(),
             stack: key.stack_name(),
             key,
+            now: NOW,
             aws_now: Cell::new(Some(NOW)),
             stack_state: "CREATE_COMPLETE",
             machine: "stopped",
@@ -99,7 +101,7 @@ impl World {
             stack: &self.stack,
             region: REGION,
             aws: self,
-            now: NOW,
+            now: self.now,
             home: self.folder.path(),
             state_dir: self.folder.path(),
             aws_time: time,
@@ -175,6 +177,17 @@ impl World {
                 json!({"Snapshots":*self.snapshots.borrow()})
             }
             "create-snapshot" => self.save(call),
+            "create-volume" => self.restore_volume(call),
+            "attach-volume" => {
+                let mut volumes = self.volumes.borrow_mut();
+                let disk = volumes
+                    .iter_mut()
+                    .find(|v| v["VolumeId"] == arg(call, "--volume-id"))
+                    .expect("Unknown volume");
+                assert!(disk["State"] == "available" && arg(call, "--instance-id") == INSTANCE);
+                attach(disk, arg(call, "--device"));
+                Value::Null
+            }
             "delete-snapshot" => {
                 let id = arg(call, "--snapshot-id");
                 let mut snapshots = self.snapshots.borrow_mut();
@@ -230,6 +243,11 @@ impl Aws for World {
             self.changes.set(self.changes.get() + 1);
         }
         let answer = self.answer(call);
+        let answer = if call.output == agentspace_operator_api::Output::Json {
+            answer
+        } else {
+            Value::Null
+        };
         self.interrupt_at(n, true);
         Ok(answer)
     }
@@ -262,6 +280,10 @@ fn expiry_needs_both_clocks_at_or_after_the_end_and_at_most_five_minutes_apart()
         w.unchanged(End::Expired(END), &[]);
         assert_eq!(w.calls.get(), 0);
     }
+    let w = World::linux();
+    w.aws_now.set(Some(NOW - 301));
+    w.unchanged(End::Expired(NOW - 400), &[]);
+    assert_eq!(w.calls.get(), 0);
     let w = World::linux();
     w.aws_now.set(Some(NOW + 2));
     w.unchanged(End::Expired(NOW + 1), &[]);
@@ -300,7 +322,7 @@ fn a_volume_with_ambiguous_ownership_protects_the_whole_host() {
         tags.push(json!({"Key": tags[field]["Key"], "Value":wrong}));
         w.unchanged(End::Released(END), &[]);
     }
-    for field in [0, 1] {
+    for field in [0, 1, 3] {
         let mut w = World::linux();
         w.volumes.get_mut()[1]["Tags"]
             .as_array_mut()
@@ -311,11 +333,10 @@ fn a_volume_with_ambiguous_ownership_protects_the_whole_host() {
 }
 
 #[test]
-fn the_original_host_and_a_sibling_keep_disks_of_the_same_name() {
+fn the_original_host_and_a_sibling_keep_their_disks() {
     for sibling in [None, Some("other-build")] {
         let mut w = World::linux();
         let v = &mut w.volumes.get_mut()[1];
-        v["Tags"][3]["Value"] = json!(SOURCE);
         if let Some(name) = sibling {
             v["Tags"][2]["Value"] = json!(name);
         } else {
@@ -392,4 +413,40 @@ fn windows_dry_run_keeps_one_disk_and_never_starts_a_snapshot() {
     assert!(lines.contains(&"demo.build-tools windows/amd64 D 64: would be kept".to_string()));
     assert!(lines.contains(&"demo.build-tools windows/amd64 E 64: would be deleted".to_string()));
     assert!(lines[2] == "1 disks would be deleted.");
+}
+
+#[test]
+fn a_terminated_machine_with_only_available_volumes_needs_no_ssh_or_second_clock() {
+    let mut w = World::linux();
+    w.machine = "terminated";
+    let host = w.host(&|_| panic!("A release needs no second clock"));
+    fs::create_dir_all(host_dir_keyed(host.home, host.key)).unwrap();
+    let report = end(&host, End::Released(END), &BTreeSet::new(), Mode::Real)
+        .unwrap_or_else(|_| panic!("No report"));
+    assert!(report["state"] == "done" && report["end"] == END_TEXT && report["why"].is_null());
+    let disks = report["disks"].as_array().unwrap();
+    assert_eq!(disks.len(), 2);
+    for name in [SOURCE, CACHE] {
+        assert!(
+            disks
+                .iter()
+                .any(|d| d["name"] == name && d["became"] == "deleted" && d["gib"] == 64)
+        );
+    }
+    assert_eq!(w.changes.get(), 2);
+}
+
+#[test]
+fn duplicates_and_a_cut_off_rename_are_not_unambiguous_data_disks() {
+    for extra in ["agentspace-new-name", "agentspace-kept", "agentspace-copy"] {
+        let mut w = World::linux();
+        w.volumes.get_mut()[1]["Tags"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"Key":extra,"Value":"other-build"}));
+        w.unchanged(End::Released(END), &[]);
+    }
+    let mut w = World::linux();
+    w.volumes.get_mut()[1]["Tags"][3]["Value"] = json!(SOURCE);
+    w.unchanged(End::Released(END), &[]);
 }

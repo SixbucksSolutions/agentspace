@@ -1,7 +1,7 @@
 //! The stack names the current machine. A cache or the registry can still
 //! name its predecessor after a replacement.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use agentspace_driver_ec2::limits::kept::aws_time;
 use agentspace_operator_api::{AwsError, Call, Output};
@@ -95,7 +95,10 @@ pub(super) fn stopped(host: &Host<'_>) -> Check<Option<Machine>> {
     }) {
         Ok(answer) if answer["NextToken"].is_null() => answer,
         Err(AwsError::Failed(error))
-            if error.contains("(InvalidInstanceID.NotFound)") && error.contains(id) =>
+            if error.contains("(InvalidInstanceID.NotFound)")
+                && error
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+                    .any(|word| word == id) =>
         {
             return Ok(None);
         }
@@ -122,8 +125,12 @@ fn read_machine(instance: &Value, id: &str) -> Option<Machine> {
         .filter(|s| !s.is_empty())?;
     let mut devices = BTreeMap::new();
     let mut root = None;
+    let mut names = BTreeSet::new();
     for mapping in instance["BlockDeviceMappings"].as_array()? {
         let device = mapping["DeviceName"].as_str()?;
+        if !names.insert(device) {
+            return None;
+        }
         let volume = mapping["Ebs"]["VolumeId"]
             .as_str()
             .filter(|v| valid_id(v, "vol-"))?;
@@ -131,7 +138,7 @@ fn read_machine(instance: &Value, id: &str) -> Option<Machine> {
             if root.replace(volume.to_string()).is_some() {
                 return None;
             }
-        } else if mapping["Ebs"]["DeleteOnTermination"] == true
+        } else if mapping["Ebs"]["DeleteOnTermination"] != false
             || devices
                 .insert(volume.to_string(), device.to_string())
                 .is_some()

@@ -96,7 +96,7 @@ $ErrorActionPreference = 'Stop'
 # ---- The spec's texts, copied from docs/operator.md and never from a run ----
 
 $script:RtHelpTop = @'
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-DiscardWork] [-End [-DryRun]] [-Join] [-Check] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
@@ -178,10 +178,12 @@ Parameters:
   -Rename <disk>   For disk on a Linux host: the disk to give another name
   -Name <new name> For disk -Rename: the disk's new name
   -DiscardWork     For disk -Remove on a Linux host: look for no unsaved work
+  -End             For disk: apply the terms of the host's last lease hold
+  -DryRun          For disk -End: report what would happen without changes
   -Join            For desktop: let the host join Tailscale first
   -Check           For aws-roles: change nothing, and say what differs
   -Quiet           Print no progress or warnings; failures, status and
-                   disk's list still print
+                   disk's list and dry run still print
   -h, --help       Print this help, or a command's, and exit
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
@@ -215,9 +217,9 @@ makes a new host.
 
 Refuses, before any AWS call, a host with a live lease,
 and a host that a provisioning run or a deploy is working
-on. It then reads the disks the project added to the host, the one AWS call
-before its first change, and refuses a host that still has one, or whose
-disks cannot be read; disk -Remove removes one. A host with no record has
+on. It then reads the host's volumes and kept snapshots before its first
+change. It refuses a host that still has a disk or whose disks cannot be
+read. Use disk -Remove to remove one. A host with no record has
 nothing to retire. Run it again to finish a retire that stopped part way.
 
 Exit codes: 0 retired, or nothing to retire; 1 failure.
@@ -584,10 +586,11 @@ function Test-RtOutcomes {
     }
   }
 }
-# The one AWS call a host's retire makes before its first change: the read of its disks, on the host's own
+# Both AWS calls a host's retire makes before its first change read its disks on the host's own
 # platform. Every platform's retire makes it (#0546; D206 E5; and from #0567, D209 X14).
 function Get-RtCallDisks([string]$Project, [string]$Platform) {
   "ec2 describe-volumes --region us-east-2 --output json --filters Name=tag:agentspace-project,Values=$Project Name=tag:agentspace-platform,Values=$Platform"
+  "ec2 describe-snapshots --region us-east-2 --output json --owner-ids self --filters Name=tag:agentspace-project,Values=$Project Name=tag-key,Values=agentspace-kept"
 }
 # The registry text the stand-in saw at a call (the call's `hosts` member).
 function Get-RtHostsAtCall($Calls, [int]$Index) { if ($Calls.Count -gt $Index) { [string]$Calls[$Index].hosts } else { $null } }
@@ -624,7 +627,7 @@ function Get-RtGroupProblems($C, $Entries) {
 # The stand-in's scenario for a host's stack: describe-stacks's steps, and delete-stack's when given.
 # The host's disks read as none, which retire asks before its first change (#0546; D206 E5; D209 X14).
 function Set-RtStack([string]$Stack, $Describe, $Delete = $null) {
-  $s = @{ "cloudformation describe-stacks $Stack" = @($Describe); 'ec2 describe-volumes' = @(New-Step '{"Volumes":[]}') }
+  $s = @{ "cloudformation describe-stacks $Stack" = @($Describe); 'ec2 describe-volumes' = @(New-Step '{"Volumes":[]}'); 'ec2 describe-snapshots' = @(New-Step '{"Snapshots":[]}') }
   if ($null -ne $Delete) { $s['cloudformation delete-stack'] = @($Delete) }
   Set-AwsScenario $s
 }
@@ -714,6 +717,10 @@ $entry = [ordered]@{ t = [string][DateTime]::UtcNow.Ticks; a = $a }
 $hf = Join-Path $env:USERPROFILE '.agentspace\hosts.json'
 $entry.hosts = if (Test-Path -LiteralPath $hf -PathType Leaf) { [IO.File]::ReadAllText($hf) } else { $null }
 [IO.File]::AppendAllText((Join-Path $dir 'aws-args.log'), ((ConvertTo-Json -Compress -Depth 6 -InputObject $entry) + "`n"))
+if (($a[0] + ' ' + $a[1]) -eq 'ec2 describe-snapshots') {
+  [Console]::Out.Write('{"Snapshots":[]}')
+  [Console]::Out.Flush()
+}
 if (($a[0] + ' ' + $a[1]) -eq 'ec2 describe-volumes') {
   [Console]::Out.Write('{"Volumes":[]}')
   [Console]::Out.Flush()
@@ -894,7 +901,7 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     $recs = [string[]]$l[1]
     Test-RtLine "${x}: $($l[0]) does not refuse the retire: it reads the host's disks, finds no stack and retires the host, and the lease state file is as it was" @('retire', '-Host', 'agentspace', '-Confirm', 'agentspace') -Exit 0 -AnyChange `
       -Seed { $w = Initialize-RtWorld -Leases $recs; Set-RtStack $w.Stack (New-Step '' (Get-RtDoesNotExist $w.Stack) 254); $w } `
-      -Stderr (Join-Lines @((Get-RtMsgGone $stackA), (Get-RtMsgRetired 'agentspace' $stackA))) -Calls @((Get-RtCallDisks 'agentspace' 'linux/arm64'), (Get-CallStack $stackA)) -Check {
+      -Stderr (Join-Lines @((Get-RtMsgGone $stackA), (Get-RtMsgRetired 'agentspace' $stackA))) -Calls (@(Get-RtCallDisks 'agentspace' 'linux/arm64') + @(Get-CallStack $stackA)) -Check {
       param($c)
       $leasesRel = '.agentspace\state\leases.json'
       if ($c.Before[$leasesRel] -cne (Get-RtMap)[$leasesRel]) { 'The lease state file was changed' }
@@ -1124,7 +1131,7 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     param($p)
     if ($null -eq $second) { throw "The rerun could not be made: $why" }
     foreach ($m in @(Get-RtRunProblems $second 0 '' (Join-Lines @((Get-RtMsgGone $stackA), (Get-RtMsgRetired 'agentspace' $stackA))))) { $p.Add($m) }
-    Add-CallProblem $p 'The rerun''s AWS CLI' $secondCalls @((Get-RtCallDisks 'agentspace' 'linux/arm64'), (Get-CallStack $stackA))
+    Add-CallProblem $p 'The rerun''s AWS CLI' $secondCalls (@(Get-RtCallDisks 'agentspace' 'linux/arm64') + @(Get-CallStack $stackA))
     foreach ($m in @(Get-RtGoneProblems $first)) { $p.Add($m) }
   }
   # A host with no record has nothing to retire, and its laptop files that outlived its record are removed.

@@ -191,6 +191,7 @@ function Get-SrAws([ValidateSet('new', 'resize', 'network', 'shared', 'retire')]
       $aws['cloudformation deploy'] = @((New-HpStep "deploy-out`n"))
     }
     'retire' {
+      $aws['ec2 describe-snapshots'] = @((New-HpStep '{"Snapshots":[]}'))
       $aws['ec2 describe-volumes'] = @((New-HpStep '{"Volumes":[]}'))
       $aws['cloudformation describe-stacks'] = @((New-HpStack $stack 'UPDATE_COMPLETE' $hostId), (New-HpNoStack $stack))
       $aws['cloudformation delete-stack'] = @((New-HpStep ''))
@@ -216,7 +217,7 @@ $script:SrCommands = @{
   shared  = @{ Args = @('shared', '-Region', 'us-east-2'); Region = 'us-east-2'; Exit = 0; Stack = 'cloudformation deploy'
     Calls = @('cloudformation describe-stacks', 'cloudformation deploy', 'cloudformation describe-stacks') }
   retire  = @{ Args = @('retire', '-Host', 'agentspace', '-Confirm', 'agentspace'); Region = 'us-west-2'; Exit = 0; Stack = 'cloudformation delete-stack'
-    Calls = @('ec2 describe-volumes', 'cloudformation describe-stacks', 'cloudformation delete-stack', 'cloudformation describe-stacks') }
+    Calls = @('ec2 describe-volumes', 'ec2 describe-snapshots', 'cloudformation describe-stacks', 'cloudformation delete-stack', 'cloudformation describe-stacks') }
 }
 # The arguments of Calls by command of each command's stack call.
 function Get-SrStackArgs([string]$Command) {

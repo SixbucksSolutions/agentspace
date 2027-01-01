@@ -59,7 +59,8 @@ fn parse(row: &Value, project: &str) -> Option<(HostKey, Snapshot)> {
     let platform = *tags.get("agentspace-platform")?;
     let host = tags.get("agentspace-host").copied();
     let key = HostKey::from_parts(project, platform, host);
-    if !key.is_valid()
+    if !matches!(platform, "windows/amd64" | "linux/arm64" | "linux/amd64")
+        || !key.is_valid()
         || key.record_host() != host
         || *tags.get("agentspace-project")? != project
         || tags.contains_key("agentspace-copy")
@@ -156,3 +157,6 @@ pub fn read(aws: &dyn Aws, region: &str, key: &HostKey) -> Result<Vec<Snapshot>,
         .filter_map(|(owner, disk)| (owner == *key).then_some(disk))
         .collect())
 }
+
+#[cfg(test)]
+mod tests;

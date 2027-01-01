@@ -1,21 +1,109 @@
 //! A kept data disk returns on the next hold (D265 H8).
-use agentspace_driver_ec2::limits::kept;
-use agentspace_operator_api::Failure;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::disks::{Asked, Disk, HostDisks, Instance};
+use agentspace_driver_ec2::limits::kept::{self, Snapshot};
+use agentspace_operator_api::Failure;
+use agentspace_values::check_disk_gib;
+
+use crate::disks::{Asked, Disk, HostDisks, Instance, Restore};
+
+fn uncertain() -> Failure {
+    crate::step_failed("agentspace: The kept disk and its source could not be verified.")
+}
+
+/// A pending save still has its source. If the volume is gone, only a
+/// complete snapshot of the latest generation can stand for it.
+fn latest(rows: &[Snapshot]) -> Result<&Snapshot, Failure> {
+    let last = rows
+        .iter()
+        .max_by_key(|s| (s.end, s.state == "completed", s.started, &s.id))
+        .ok_or_else(uncertain)?;
+    for row in rows.iter().filter(|s| s.end == last.end) {
+        if row.volume != last.volume || row.gib != last.gib {
+            return Err(uncertain());
+        }
+    }
+    Ok(last)
+}
 
 /// The caller MUST hold the run lock (RFC 2119). A put-away disk
 /// reserves its name even if its return is interrupted.
 pub fn bring_back(
     disks: &HostDisks<'_>,
-    _instance: &mut Instance,
-    _asked: &[Asked<'_>],
+    instance: &mut Instance,
+    asked: &[Asked<'_>],
 ) -> Result<Vec<Disk>, Failure> {
-    let saved = kept::read(disks.aws, disks.region, disks.key)?;
-    if !saved.is_empty() {
-        return Err(crate::step_failed(
-            "agentspace: A kept disk needs to be restored.",
-        ));
+    let mut by_name: BTreeMap<String, Vec<Snapshot>> = BTreeMap::new();
+    for row in kept::read(disks.aws, disks.region, disks.key)? {
+        by_name.entry(row.name.clone()).or_default().push(row);
+    }
+    let there = disks.read()?;
+    if by_name.is_empty() {
+        return Ok(there);
+    }
+    // H12: closed until the live file check.
+    if !cfg!(test) || instance.state != "running" {
+        return Err(uncertain());
+    }
+    crate::disk_gate::may_change_disks(
+        disks.aws,
+        disks.region,
+        &disks.key.stack_name(),
+        &disks.key.host_name(),
+        Some(&instance.state),
+    )?;
+    let mut names = BTreeSet::new();
+    for disk in &there {
+        if !names.insert(&disk.name)
+            || disk
+                .new_name
+                .as_ref()
+                .is_some_and(|name| by_name.contains_key(name))
+        {
+            return Err(uncertain());
+        }
+    }
+    let mut plan = Vec::new();
+    let mut sources = BTreeSet::new();
+    for (name, rows) in &by_name {
+        names.insert(name);
+        let last = latest(rows)?;
+        if names.len() > 4
+            || !sources.insert(&last.volume)
+            || there.iter().any(|d| d.id == last.volume && &d.name != name)
+        {
+            return Err(uncertain());
+        }
+        let existing = there.iter().find(|d| &d.name == name);
+        let mut gib = i32::try_from(last.gib).map_err(|_| uncertain())?;
+        if let Some(disk) = existing {
+            if disk.new_name.is_some() || disk.gib < last.gib {
+                return Err(uncertain());
+            }
+            gib = i32::try_from(disk.gib).map_err(|_| uncertain())?;
+        }
+        for request in asked.iter().filter(|a| a.name == name) {
+            check_disk_gib(&disks.key.platform, request.gib).map_err(|_| uncertain())?;
+            gib = gib.max(request.gib);
+        }
+        let (restore, original) = if existing.is_some_and(|d| d.id == last.volume) {
+            (None, Some(last.volume.as_str()))
+        } else {
+            if last.state != "completed" {
+                return Err(uncertain());
+            }
+            let restore = Restore::kept(&last.id, existing);
+            if let Some(disk) = existing {
+                restore.check(disk)?;
+            }
+            (Some(restore), None)
+        };
+        plan.push((Asked { name, gib }, restore, original));
+    }
+    for (request, restore, original) in plan {
+        disks
+            .make_disk(instance, &request, restore.as_ref(), original)
+            .map_err(|e| e.failure)?;
     }
     disks.read()
 }

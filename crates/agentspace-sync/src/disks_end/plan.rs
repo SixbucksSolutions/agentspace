@@ -47,7 +47,24 @@ impl Disk {
     }
 
     fn verify(&self, due: i64, machine: Option<&Machine>, retain: bool) -> Check<()> {
+        // A disk of a later lease cannot turn a typo in an old release
+        // into authority to delete the other disks of that hold.
+        if retain && !self.before(due) && !self.copies.iter().any(|s| s.state == "completed") {
+            return Err(Pause::Held(
+                "A name to keep belongs only to a newer volume.",
+            ));
+        }
+        let mut generations = BTreeMap::new();
         for saved in &self.copies {
+            // A retried request can make two snapshots of one source.
+            // One hold and name cannot have two different sources or sizes.
+            let identity = (saved.volume.as_str(), saved.gib);
+            if generations
+                .insert(saved.end, identity)
+                .is_some_and(|old| old != identity)
+            {
+                return Err(UNCERTAIN);
+            }
             if saved.end > due || (saved.end < due && saved.started >= due) {
                 return Err(Pause::Held("A kept snapshot may belong to a later hold."));
             }
@@ -69,6 +86,15 @@ impl Disk {
                     ));
                 }
             }
+        }
+        // Z5. An error is never the replacement for another snapshot.
+        if !retain
+            && self.copies.iter().any(|s| s.state == "error")
+            && !self.copies.iter().any(|s| s.state == "completed")
+        {
+            return Err(Pause::Held(
+                "A failed snapshot has no complete replacement.",
+            ));
         }
         if self.volume.is_none() {
             let latest = self.copies.iter().map(|s| s.end).max().ok_or(UNCERTAIN)?;
@@ -96,7 +122,9 @@ pub(super) fn read(
     let volumes = volumes::read(host, machine)?;
     let snapshots = kept::read(host.aws, host.region, host.key).map_err(|_| UNCERTAIN)?;
     let mut disks = BTreeMap::new();
+    let mut source_names = BTreeMap::new();
     for (name, volume) in volumes {
+        source_names.insert(volume.id.clone(), name.clone());
         disks.insert(
             name,
             Disk {
@@ -106,9 +134,11 @@ pub(super) fn read(
         );
     }
     for saved in snapshots {
-        if disks.iter().any(|(name, disk)| {
-            *name != saved.name && disk.volume.as_ref().is_some_and(|v| v.id == saved.volume)
-        }) {
+        if source_names
+            .entry(saved.volume.clone())
+            .or_insert_with(|| saved.name.clone())
+            != &saved.name
+        {
             return Err(UNCERTAIN);
         }
         disks
@@ -117,7 +147,11 @@ pub(super) fn read(
             .copies
             .push(saved);
     }
-    for (name, disk) in &disks {
+    for (name, disk) in &mut disks {
+        // Prune the oldest first. Even an interrupted deletion leaves
+        // the newest whole generation until the very last call.
+        disk.copies
+            .sort_by_key(|s| (s.state == "completed", s.end, s.started));
         report.push(disk.record(name)?);
     }
     if !keep.iter().all(|name| disks.contains_key(name)) {

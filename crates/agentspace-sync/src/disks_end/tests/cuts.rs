@@ -6,6 +6,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use super::*;
 
+#[path = "restore.rs"]
+mod restore;
+
 struct Cut;
 
 fn tags(call: &Call, resource: &str) -> Vec<Value> {
@@ -93,6 +96,29 @@ impl World {
         w
     }
 
+    // An earlier return guarantees that the cut sweep covers discarding an
+    // old snapshot too. That generation does not contain this hold's writes.
+    fn after_a_return(platform: &str) -> Self {
+        let mut w = Self::attached(platform);
+        let id = format!("vol-{:017x}", 55);
+        let snapshot = format!("snap-{:017x}", 15);
+        let row = json!({
+            "SnapshotId":snapshot, "VolumeId":id, "VolumeSize":64, "State":"completed",
+            "StartTime":"2025-12-28T12:00:03Z",
+            "Tags":[
+                {"Key":"agentspace-project","Value":PROJECT},
+                {"Key":"agentspace-platform","Value":platform},
+                {"Key":"agentspace-host","Value":BUILD},
+                {"Key":"agentspace-kept","Value":w.kept_name()},
+                {"Key":"agentspace-kept-end","Value":"2025-12-28T12:00:00Z"},
+                {"Key":"agentspace-kept-volume","Value":id}
+            ]
+        });
+        w.snapshots.get_mut().push(row);
+        w.volumes.get_mut()[0]["SnapshotId"] = json!(snapshot);
+        w
+    }
+
     fn kept_name(&self) -> &'static str {
         if self.key.is_linux_arm64() {
             SOURCE
@@ -115,6 +141,15 @@ impl World {
                 && has(s, "agentspace-kept-end", END_TEXT)
         });
         assert!(original || saved, "The last whole copy was lost");
+        if self.volumes.borrow()[0]["SnapshotId"] != "" {
+            assert!(
+                self.snapshots
+                    .borrow()
+                    .iter()
+                    .any(|s| s["State"] == "completed"),
+                "The old snapshot went before its replacement was complete"
+            );
+        }
     }
 
     fn step(&self) -> Value {
@@ -162,13 +197,13 @@ fn interrupt(f: impl FnOnce()) {
 #[test]
 fn every_cut_of_an_end_leaves_a_whole_copy_and_the_repeat_finishes() {
     for platform in [LINUX_ARM64, "windows/amd64"] {
-        let control = World::attached(platform);
+        let control = World::after_a_return(platform);
         control.finish();
         let calls = control.calls.get();
-        assert!(calls > 5);
+        assert_eq!(control.changes.get(), 6);
         for n in 1..=calls {
             for after in [false, true] {
-                let w = World::attached(platform);
+                let w = World::after_a_return(platform);
                 w.interrupt.set(Some((n, after)));
                 interrupt(|| w.finish());
                 w.whole();
@@ -221,9 +256,10 @@ fn an_ambiguous_snapshot_protects_the_host_and_a_siblings_snapshot_is_never_dele
             .unwrap()
             .push(json!({"Key":key,"Value":"other-build"}));
         w.changes.set(0);
-        w.unchanged(End::Released(NOW), &[]);
+        w.now += 600;
+        w.unchanged(End::Released(w.now), &[]);
     }
-    for owner in [Some("other-build"), None] {
+    for owner in [Some(BUILD), Some("other-build"), None] {
         let mut w = World::linux();
         w.step();
         let row = &mut w.snapshots.get_mut()[0];
@@ -233,8 +269,14 @@ fn an_ambiguous_snapshot_protects_the_host_and_a_siblings_snapshot_is_never_dele
         if let Some(host) = owner {
             tags.push(json!({"Key":"agentspace-host","Value":host}));
         }
-        w.run(End::Released(NOW), &[]);
-        assert_eq!(w.snapshots.borrow().len(), 1);
+        w.volumes.get_mut().clear();
+        w.now += 600;
+        let report = w.run(End::Released(w.now), &[]);
+        assert!(report["state"] == "done");
+        assert_eq!(
+            w.snapshots.borrow().len(),
+            usize::from(owner != Some(BUILD))
+        );
     }
 }
 

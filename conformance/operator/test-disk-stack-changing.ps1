@@ -78,6 +78,7 @@ function Set-DgScenario($H, $S, [object]$StackStep, [string]$State = 'running', 
     aws = @{
       'cloudformation describe-stacks'    = @($StackStep)
       'ec2 describe-instances'            = @((New-DgInstance $State))
+      'ec2 describe-snapshots'            = @((New-HpStep '{"Snapshots":[]}'))
       'ec2 describe-volumes'              = @($Volumes)
       'ec2 describe-volumes-modifications' = @((New-HpStep '{"VolumesModifications":[]}'))
     }

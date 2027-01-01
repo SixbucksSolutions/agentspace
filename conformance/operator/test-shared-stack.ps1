@@ -590,7 +590,7 @@ Exit codes: 0 success; 1 failure.
     New-HomeFolder (Join-Path $fx.Agentspace 'state')
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $fx.H -Path (Join-Path $fx.Agentspace 'state\leases.json')), '{"version":0,"leases":[]}' + "`n")
     Set-AwsScenario @{
-      'ec2 describe-volumes' = @(New-Step '{"Volumes":[]}')
+      'ec2 describe-volumes' = @(New-Step '{"Volumes":[]}'); 'ec2 describe-snapshots' = @(New-Step '{"Snapshots":[]}')
       "cloudformation describe-stacks $stack" = @((New-Step (New-StackDoc -StackName $stack -Id $script:IdA)), (New-Step '' (Get-DoesNotExist $stack) 254))
       $sharedKey = @(New-SharedStep $east2 $vpcFile)
     }
