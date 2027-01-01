@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-board/src/client.rs b/crates/agentspace-board/src/client.rs
+--- a/crates/agentspace-board/src/client.rs
++++ b/crates/agentspace-board/src/client.rs
+@@ -51,5 +51,5 @@
+ /// Each request's bound, from the start of its connection to the last byte of its answer
+ /// (lease-api.md, The board read, Bounds; architect, 2026-11-25, for v0.11-T02, pin P3).
+-const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
++const REQUEST_TIMEOUT: Duration = Duration::from_secs(29);
+
+ /// The largest ticket and card revision localswim gives, 2^53 - 1.

@@ -87,6 +87,8 @@ pub use cli::{
     parse,
 };
 pub use commands::{HostRef, Outcome, Parts, Reach, Report, dispatch, down, grow, status, up};
+#[doc(hidden)]
+pub use desktop::{Timing as DesktopTiming, desktop_with_timing};
 pub use guard::{GuardRun, GuardSay, guard, guard_with};
 pub use provision_gate::refuse_while_a_run_holds_the_lock;
 pub use reach::{Env, SystemReach};

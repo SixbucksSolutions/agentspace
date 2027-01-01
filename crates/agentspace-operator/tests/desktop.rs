@@ -2,6 +2,9 @@
 //! under a throwaway home, against stand-ins for the AWS CLI, ssh and DCV's viewer, named by
 //! `AGENTSPACE_AWS_CMD`, `AGENTSPACE_SSH_CMD` and `AGENTSPACE_DCVVIEWER_CMD`.
 //!
+//! Slow cases run the same desktop command in a child of this test executable. Only that child
+//! supplies shorter waits by argument. The installed operator has no way to select them.
+//!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! **What these cases do not show.** No host, no DCV viewer and no Tailscale is here. The host's
@@ -57,7 +60,7 @@ const NO_GPU: &str = "agentspace: Host 'gpuproj.windows-amd64' has no GPU, so it
 const NO_LEASE: &str = "agentspace: Project 'gpuproj' has no ready lease on windows/amd64, and desktop starts no host. Make a lease first.";
 const UNREADABLE_ANSWER: &str = "agentspace: The host's answer about Tailscale could not be read.";
 const NO_ANSWER: &str =
-    "agentspace: The host did not answer within 120 seconds, so the desktop was not opened.";
+    "agentspace: The host did not answer within 6 seconds, so the desktop was not opened.";
 const UNSTAMPED: &str =
     "agentspace: The host's proof of life could not be stamped; the host may stop within the hour.";
 const PORT_SHUT: &str = "agentspace: The tunnel's port on this machine could not be opened.";
@@ -318,7 +321,98 @@ fn instance_answer(state: &str) -> String {
 // A case
 // ---------------------------------------------------------------------------------------------
 
+/// Separates libtest's banner from the command's stdout, which the case still checks.
+const COMMAND_START: &str = "Beginning the desktop command";
+
+/// Pins every wait shortened below, also checked as a whole in desktop/tests.rs. When launched
+/// by a short case this test then runs the command with the case's own environment and stand-ins.
+#[test]
+fn desktop_waits() {
+    use agentspace_operator::{
+        Command, DesktopTiming, Env, Parsed, Parts, Printer, SystemClock, SystemReach,
+        context_from, desktop_with_timing, parse, process_env,
+    };
+    let timing = DesktopTiming::product(&|_| None);
+    let seconds = Duration::from_secs;
+    assert_eq!(timing.ask, seconds(120));
+    assert_eq!(timing.first_answer, seconds(120));
+    assert_eq!(timing.answer, seconds(60));
+    assert_eq!(timing.certificate, seconds(30));
+    assert_eq!(timing.direct, seconds(15));
+    assert_eq!(timing.last_answer, seconds(30));
+    assert_eq!(timing.short_viewer, seconds(5));
+    assert_eq!(timing.poll, seconds(5));
+    assert_eq!(timing.start, seconds(60));
+
+    let Some(dir) = process_env("STANDIN_DIR") else {
+        return;
+    };
+    let dir = Path::new(&dir);
+    let root = dir.parent().expect("The case's folder");
+    assert!(dir == root.join("ctl"));
+    assert!(
+        root.canonicalize()
+            .is_ok_and(|path| Some(path) == fs::canonicalize(".").ok())
+    );
+    for (name, path) in [
+        ("USERPROFILE", "profile"),
+        ("HOME", "home"),
+        ("AWS_CONFIG_FILE", "home/.aws/config"),
+        ("AGENTSPACE_AWS_CMD", "stand ins/aws.exe"),
+        ("AGENTSPACE_SSH_CMD", "stand ins/ssh.exe"),
+    ] {
+        assert!(
+            process_env(name).is_some_and(|value| Path::new(&value) == root.join(path)),
+            "{name}"
+        );
+    }
+    let args = fs::read(root.join("ctl/desktop.args")).expect("The case's arguments");
+    let args: Vec<String> = serde_json::from_slice(&args).expect("A command line");
+    let Parsed::Run(request) = parse(&args) else {
+        panic!("Expected a desktop request");
+    };
+    assert_eq!(request.command, Command::Desktop);
+    // A short stamp comes from this case alone, without setting an operator variable.
+    let stamp = fs::read_to_string(dir.join("stamp.seconds")).ok();
+    let mut timing = DesktopTiming::product(&|_| stamp.as_deref().map(OsString::from));
+    timing.ask = seconds(6);
+    timing.first_answer = seconds(6);
+    timing.answer = seconds(3);
+    timing.certificate = seconds(4);
+    timing.direct = seconds(4);
+    timing.last_answer = seconds(6);
+    timing.short_viewer = Duration::from_millis(500);
+    timing.poll = Duration::from_millis(500);
+    timing.start = seconds(6);
+
+    agentspace_launch::quiet_hard_errors();
+    agentspace_run::unthrottle_current_process();
+    let ctx = context_from(&process_env).unwrap_or_else(|_| panic!("Expected the case's home"));
+    let env = Env::snapshot(&process_env);
+    let runner =
+        agentspace_run::Runner::with_lookup(ctx.clone(), env.lookup()).passing_ignored_stderr();
+    let say = Printer::person(request.quiet);
+    let parts = Parts {
+        ctx: &ctx,
+        ca_env: &env.ca_env(),
+        say: &say,
+        report: &say,
+        aws: &runner,
+        remote: &runner,
+        clock: &SystemClock::new(),
+        reach: &SystemReach::new(env),
+    };
+    let key = request.host_key().expect("A host");
+    println!("{COMMAND_START}");
+    if let Err(failure) = desktop_with_timing(&parts, &key, request.join, &timing) {
+        say.failure(&failure);
+        std::process::exit(1);
+    }
+    std::process::exit(0);
+}
+
 struct Case {
+    short: bool,
     name: &'static str,
     dir: tempfile::TempDir,
     /// Changes to the program's environment: `None` removes the variable.
@@ -364,6 +458,7 @@ impl Done {
 }
 
 struct Running {
+    short: bool,
     child: Child,
     out: Arc<Mutex<Vec<u8>>>,
     err: Arc<Mutex<Vec<u8>>>,
@@ -423,9 +518,19 @@ impl Running {
         while self.readers.iter().any(|r| !r.is_finished()) && Instant::now() < drain_until {
             thread::sleep(Duration::from_millis(10));
         }
+        let mut out = String::from_utf8_lossy(&self.out.lock().expect("the buffer")).into_owned();
+        if self.short {
+            let (_, command) = out
+                .split_once(COMMAND_START)
+                .unwrap_or_else(|| panic!("The desktop child did not start: {}", self.err()));
+            out = command
+                .strip_prefix('\n')
+                .expect("The end of the banner")
+                .to_string();
+        }
         Done {
             code: status.code(),
-            out: String::from_utf8_lossy(&self.out.lock().expect("the buffer")).into_owned(),
+            out,
             err: self.err(),
             ended_ms,
             took,
@@ -480,6 +585,7 @@ impl Case {
             fs::create_dir(dir.path().join(folder)).expect("a throwaway folder");
         }
         let case = Case {
+            short: false,
             name,
             dir,
             env: Vec::new(),
@@ -500,6 +606,13 @@ impl Case {
         case.answer("certificate", 0, &format!("{SHA1}\n"));
         case.held("");
         case.viewer(&format!("quit_ms={VIEWER_OPEN_MS}"));
+        case
+    }
+
+    fn short(name: &'static str) -> Case {
+        let mut case = Self::new(name);
+        case.short = true;
+        case.viewer("quit_ms=1000");
         case
     }
 
@@ -588,8 +701,20 @@ impl Case {
 
     fn command(&self, args: &[&str]) -> Command {
         let root = self.root();
-        let mut c = Command::new(env!("CARGO_BIN_EXE_agentspace-operator"));
-        c.args(args).env_clear();
+        let mut c = if self.short {
+            self.set(
+                "desktop.args",
+                &serde_json::to_string(args).expect("The arguments"),
+            );
+            let mut child = Command::new(std::env::current_exe().expect("The test executable"));
+            child.args(["--exact", "desktop_waits", "--nocapture"]);
+            child
+        } else {
+            let mut operator = Command::new(env!("CARGO_BIN_EXE_agentspace-operator"));
+            operator.args(args);
+            operator
+        };
+        c.env_clear();
         // Windows' own folder is the real one there, since sockets need it; nothing of it is
         // started, the three programs being named.
         let system_root = if cfg!(windows) {
@@ -600,6 +725,7 @@ impl Case {
         c.env("SystemRoot", system_root)
             .env("USERPROFILE", self.profile())
             .env("HOME", root.join("home"))
+            .env("AWS_CONFIG_FILE", root.join("home/.aws/config"))
             .env("LOCALAPPDATA", root.join("localappdata"))
             .env("APPDATA", root.join("appdata"))
             .env("GH_CONFIG_DIR", root.join("home"))
@@ -638,6 +764,7 @@ impl Case {
             drain(child.stderr.take().expect("stderr"), err.clone()),
         ];
         Running {
+            short: self.short,
             child,
             out,
             err,
@@ -1553,7 +1680,7 @@ fn takes_an_address_at_each_end_of_tailscales_range() {
         ("100.64.0.0\r\n", "100.64.0.0"),
         ("100.127.255.255", "100.127.255.255"),
     ] {
-        let case = Case::new("an end of the range");
+        let case = Case::short("an end of the range");
         case.answer("address", 0, out);
         let done = case.run_desktop();
         case.ended_by_the_viewer(&done);
@@ -1563,10 +1690,10 @@ fn takes_an_address_at_each_end_of_tailscales_range() {
 
 #[test]
 fn a_first_answer_that_takes_long_is_waited_for() {
-    // Longer than the 60 seconds that a later line's answer is waited for.
-    let case = Case::new("a slow first answer");
-    case.held("first_delay_ms=65000");
-    let done = case.desktop().wait(Duration::from_secs(110));
+    // Longer than a later answer gets (3 seconds here, 60 in the product).
+    let case = Case::short("a slow first answer");
+    case.held("first_delay_ms=4000");
+    let done = case.desktop().wait(Duration::from_secs(30));
     case.ended_by_the_viewer(&done);
     assert!(case.events("viewer-start")[0].0 >= case.events("answer")[0].0);
 }
@@ -1719,7 +1846,7 @@ fn masks_a_user_name_in_each_form_of_a_path_and_in_each_place() {
     ] {
         let line = format!("marker, bad permissions on {path}\n");
         for place in ["address", "host's words", "join", "join's words", "held"] {
-            let case = Case::new("a user name");
+            let case = Case::short("a user name");
             case.answer("address", 10, "Tailscale is stopped.\n");
             match place {
                 "address" => {
@@ -1738,7 +1865,6 @@ fn masks_a_user_name_in_each_form_of_a_path_and_in_each_place() {
                     case.set("die", "255");
                 }
             }
-            case.viewer("quit_ms=5500");
             let done = if place.starts_with("join") {
                 case.run(&DESKTOP_JOIN)
             } else {
@@ -1830,7 +1956,7 @@ fn any_other_answer_means_the_tunnel_and_never_that_tailscale_is_missing() {
         (13, "marker-three"),
         (127, "marker-four"),
     ] {
-        let case = Case::new("another answer");
+        let case = Case::short("another answer");
         // An address beside another exit code is no address.
         case.answer("address", code, &format!("{TAILNET}\n{last}\n"));
         let (done, _) = case.tunnel_run(&DESKTOP);
@@ -1885,7 +2011,7 @@ const LINK: &str = "https://login.tailscale.com/a/1a2b3c4d5e6f";
 #[test]
 fn a_host_that_has_not_joined_is_seen_through_the_tunnel_and_is_not_asked_to_join() {
     for quiet in [false, true] {
-        let case = Case::new("not joined");
+        let case = Case::short("not joined");
         case.answer("address", 10, "Tailscale is stopped.\n");
         case.answer("join", 12, &format!("{LINK}\n"));
         let mut args = DESKTOP.to_vec();
@@ -1943,7 +2069,7 @@ impl Case {
 #[test]
 fn a_join_shows_the_link_waits_for_the_host_and_opens_over_tailscale() {
     for quiet in [false, true] {
-        let case = Case::new("joining");
+        let case = Case::short("joining");
         case.joins_at(3);
         let mut args = DESKTOP_JOIN.to_vec();
         if quiet {
@@ -1999,14 +2125,14 @@ fn a_join_shows_the_link_waits_for_the_host_and_opens_over_tailscale() {
         for line in [JOINING, WAITING, JOINED, STARTING, OVER_TAILSCALE] {
             assert_eq!(done.has_line(line), !quiet, "{line}: {}", done.err);
         }
-        // The host is asked every 5 seconds, over ssh, and its proof of life is stamped meanwhile.
+        // The host is asked once a poll, over ssh, and its proof of life is stamped meanwhile.
         let asked: Vec<u128> = case
             .events("stdin")
             .into_iter()
             .filter(|e| e.1.starts_with("address"))
             .map(|e| e.0)
             .collect();
-        assert!(asked[2] - asked[1] >= 4_900, "{asked:?}");
+        assert!(asked[2] - asked[1] >= 450, "{asked:?}");
         assert!(
             case.events("line")[0].0 <= asked[1],
             "stamped before the wait"
@@ -2071,11 +2197,11 @@ fn the_wait_for_a_join_ends_in_time_beside_a_question_that_hangs() {
 /// A connection that stays and answers nothing is a lost one after 60 seconds.
 #[test]
 fn a_connection_that_answers_no_stamp_ends_the_wait() {
-    let mut case = Case::new("no answer in the wait");
-    case.change("AGENTSPACE_DESKTOP_TEST_SECONDS", Some("60".into()));
+    let case = Case::short("no answer in the wait");
+    case.set("stamp.seconds", "6");
     case.joins_at(100);
     case.held("answers=ok,silent ignore_eof=1");
-    let done = case.start(&DESKTOP_JOIN).wait(Duration::from_secs(200));
+    let done = case.start(&DESKTOP_JOIN).wait(Duration::from_secs(30));
     assert_eq!(done.code, Some(1), "{}", done.err);
     assert!(
         done.err.contains("has ended before the host joined"),
@@ -2083,10 +2209,7 @@ fn a_connection_that_answers_no_stamp_ends_the_wait() {
         done.err
     );
     let took = done.took.as_secs();
-    assert!(
-        (115..=135).contains(&took),
-        "a stamp and its answer: {took}"
-    );
+    assert!((9..=18).contains(&took), "a stamp and its answer: {took}");
     case.ssh_is_gone();
 }
 
@@ -2296,7 +2419,7 @@ fn a_join_that_fails_is_a_failure_with_the_hosts_last_line() {
 #[test]
 fn a_join_that_fails_on_a_host_that_has_joined_goes_on_with_a_warning() {
     for failing in ["join", "join.2"] {
-        let case = Case::new("joined, and not all is right");
+        let case = Case::short("joined, and not all is right");
         case.joins_at(2);
         case.answer("address.4", 0, &format!("{TAILNET}\n"));
         case.answer(failing, 1, &format!("Joined, and not right: {INSTANCE}.\n"));
@@ -2467,7 +2590,7 @@ fn a_host_that_has_not_joined_has_its_tailscale_set_right_before_the_join() {
             "agentspace: Tailscale was installed on the host, which needs a restart before it can join. Restart it, and then run agentspace-operator desktop -Host gpuproj -Join again.",
         ),
     ] {
-        let case = Case::new("half an install");
+        let case = Case::short("half an install");
         case.joins_at(2);
         case.answer("install", code, "The words of the install.\n");
         let done = case.run(&DESKTOP_JOIN);
@@ -2547,7 +2670,7 @@ fn a_join_of_a_host_that_has_joined_is_the_plain_form() {
 #[test]
 fn a_joined_hosts_unread_certificate_is_no_reason_to_join() {
     for (then, code) in [(0, 0), (3, 1)] {
-        let case = Case::new("joined, and one bad question");
+        let case = Case::short("joined, and one bad question");
         case.answer("certificate.1", 1, "");
         case.answer("certificate", then, &format!("{SHA1}\n"));
         case.answer("join", 0, "Joined.\n");
@@ -2567,7 +2690,7 @@ fn a_joined_hosts_unread_certificate_is_no_reason_to_join() {
 fn a_join_starts_a_desktop_that_does_not_run_on_the_address() {
     // It does not listen yet, or does not answer yet.
     for second in [3, 4] {
-        let case = Case::new("joined, and no desktop");
+        let case = Case::short("joined, and no desktop");
         case.answer("certificate.1", 3, "");
         case.answer("certificate.2", second, "");
         case.answer("join", 0, "Joined.\n");
@@ -2592,14 +2715,14 @@ fn a_join_starts_a_desktop_that_does_not_run_on_the_address() {
         assert!(done.has_line(STARTING), "{}", done.err);
         assert!(done.has_line(WAITING_FOR_IT), "{}", done.err);
         assert!(!done.has_line(JOINING), "{}", done.err);
-        // Asked again after 5 seconds, not at once.
+        // Asked again after a poll.
         let asked: Vec<u128> = case
             .events("stdin")
             .into_iter()
             .filter(|e| e.1.starts_with("certificate"))
             .map(|e| e.0)
             .collect();
-        assert!(asked[2] - asked[1] >= 4_900, "{asked:?}");
+        assert!(asked[2] - asked[1] >= 450, "{asked:?}");
         assert!(done.shows_fingerprint(), "{}", done.err);
     }
 }
@@ -2636,13 +2759,13 @@ fn no_desktop_beside_a_poor_route_is_said_of_the_way_used() {
 
 #[test]
 fn a_desktop_that_a_join_did_not_start_is_given_up_after_a_minute() {
-    let case = Case::new("a desktop that never starts");
+    let case = Case::short("a desktop that never starts");
     case.answer("certificate", 3, "");
     case.answer("join", 0, "Joined.\n");
-    let done = case.start(&DESKTOP_JOIN).wait(Duration::from_secs(120));
+    let done = case.start(&DESKTOP_JOIN).wait(Duration::from_secs(30));
     // `-Join` was just tried, so it is not named again.
     case.failed_with(&done, NOT_RUNNING_THERE);
-    assert!(done.took >= Duration::from_secs(60), "{:?}", done.took);
+    assert!(done.took >= Duration::from_secs(6), "{:?}", done.took);
 }
 
 /// Asked on the host itself, where a connection that is refused says that nothing listens.
@@ -2746,7 +2869,7 @@ fn a_port_that_another_program_took_opens_no_viewer() {
 #[test]
 fn a_port_that_is_taken_once_is_tried_again_on_another() {
     for (says, taken) in [("all", 1), ("one", 2), ("late", 1)] {
-        let case = Case::new("a port taken before ssh opens it");
+        let case = Case::short("a port taken before ssh opens it");
         case.answer("address", 11, "Tailscale is not installed.\n");
         case.held(&format!("listen=taken says={says} taken={taken}"));
         let done = case.run_desktop();
@@ -2773,7 +2896,7 @@ fn a_port_that_is_taken_once_is_tried_again_on_another() {
 #[test]
 fn a_tunnel_opens_at_the_first_try() {
     let is_first = (0..3).any(|_| {
-        let case = Case::new("the first try");
+        let case = Case::short("the first try");
         case.answer("address", 11, "Tailscale is not installed.\n");
         let (done, _) = case.tunnel_run(&DESKTOP);
         case.tunnels().len() == 1 && !done.has_line(ANOTHER_PORT)
@@ -3155,39 +3278,39 @@ fn a_connection_that_dies_under_the_viewer_is_lost() {
 
 #[test]
 fn an_answer_that_stops_coming_is_a_lost_connection() {
-    let mut case = Case::new("the answers stop");
-    case.stamp_every_second();
+    let case = Case::short("the answers stop");
+    case.set("stamp.seconds", "1");
     case.held("answers=ok,ok,silent ignore_eof=1");
     case.viewer("");
-    let done = case.desktop().wait(Duration::from_secs(110));
+    let done = case.desktop().wait(Duration::from_secs(30));
     let unanswered = done.ended_ms - case.events("line")[2].0;
     lost_under_the_viewer(&case, &done);
     assert!(
-        (58_000..=90_000).contains(&unanswered),
-        "an answer is waited for 60 seconds; the command ended {unanswered} ms after the first \
+        (2_900..=12_000).contains(&unanswered),
+        "An answer gets 3 seconds here. The command ended {unanswered} ms after the first \
          line that had none"
     );
 }
 
 #[test]
 fn a_question_that_is_never_answered_is_given_up_after_two_minutes() {
-    let case = Case::new("no answer about Tailscale");
+    let case = Case::short("no answer about Tailscale");
     case.answer("address", 0, "");
     case.set("address.cfg", "hang=1");
-    let done = case.desktop().wait(Duration::from_secs(170));
-    assert!(done.took >= Duration::from_secs(118), "{:?}", done.took);
+    let done = case.desktop().wait(Duration::from_secs(30));
+    assert!(done.took >= Duration::from_secs(6), "{:?}", done.took);
     case.ssh_is_gone();
     case.refused(&done, NO_ANSWER, &["aws", "address"]);
 }
 
 #[test]
 fn a_connection_that_never_answers_is_given_up_after_two_minutes() {
-    let case = Case::new("no first answer");
+    let case = Case::short("no first answer");
     case.held("answers=silent ignore_eof=1");
-    let done = case.desktop().wait(Duration::from_secs(170));
+    let done = case.desktop().wait(Duration::from_secs(30));
     assert_eq!(done.code, Some(1), "{}", done.err);
     assert!(done.has_line(NO_ANSWER), "{}", done.err);
-    assert!(done.took >= Duration::from_secs(118), "{:?}", done.took);
+    assert!(done.took >= Duration::from_secs(6), "{:?}", done.took);
     case.ssh_is_gone();
     assert_eq!(case.calls_of("viewer").len(), 0, "no viewer");
     assert_eq!(case.host_files(), Vec::<String>::new());
@@ -3365,7 +3488,7 @@ fn finds_the_viewer_under_program_files_and_then_under_its_x86_folder() {
         (&["pf86"][..], "pf86"),
         (&["pf", "pf86"][..], "pf"),
     ] {
-        let mut case = Case::new("an installed viewer");
+        let mut case = Case::short("an installed viewer");
         case.change("AGENTSPACE_DCVVIEWER_CMD", None);
         for folder in folders {
             case.link_standin(&at(case.root(), folder));
@@ -3521,7 +3644,7 @@ fn the_last_answer_of_the_ping_decides_and_not_its_exit_code() {
         ),
         ("direct over IPv6", direct_by_ipv6, 0, OVER_TAILSCALE),
     ] {
-        let case = Case::new(name);
+        let case = Case::short(name);
         case.answer("tailscale", code, out);
         over_tailscale_saying(&case, line);
     }
@@ -3534,7 +3657,7 @@ fn a_ping_that_gets_no_answer_means_the_tunnel() {
         ("Tailscale is stopped. gpu-marker\n", 1),
         ("", 0),
     ] {
-        let case = Case::new("no pong");
+        let case = Case::short("no pong");
         case.answer("tailscale", code, out);
         let (done, _) = case.tunnel_run(&DESKTOP);
         assert_eq!(
@@ -3608,7 +3731,7 @@ fn a_tailscale_value_that_names_nothing_runnable_fails_before_any_ssh() {
 #[test]
 fn a_ping_that_does_not_stop_is_ended_after_15_seconds() {
     for (out, tunnel) in [(PONG_RELAY, false), ("", true)] {
-        let case = Case::new("a ping that stays");
+        let case = Case::short("a ping that stays");
         case.answer("tailscale", 0, out);
         case.set("tailscale.cfg", "hang=1");
         let done = case.run_desktop();
@@ -3621,8 +3744,8 @@ fn a_ping_that_does_not_stop_is_ended_after_15_seconds() {
         assert!(done.has_line(&line), "{}", done.err);
         let waited = case.events("viewer-start")[0].0 - case.events("hang")[0].0;
         assert!(
-            (13_000..=30_000).contains(&waited),
-            "the ping is given 15 seconds: {waited} ms"
+            (3_000..=12_000).contains(&waited),
+            "The ping gets 4 seconds here: {waited} ms"
         );
     }
 }
@@ -3635,7 +3758,7 @@ fn a_ping_that_does_not_stop_is_ended_after_15_seconds() {
 fn the_fingerprint_is_shown_in_the_viewers_form_whatever_quiet_says() {
     let sha1 = SHA1.to_uppercase();
     for out in [format!("{SHA1}\n"), format!("{sha1}\r\n"), sha1] {
-        let case = Case::new("a fingerprint");
+        let case = Case::short("a fingerprint");
         case.answer("certificate", 0, &out);
         let done = case.run(&["desktop", "-Host", PROJECT, "-Quiet"]);
         case.ended_by_the_viewer(&done);
@@ -3654,7 +3777,7 @@ fn a_certificate_that_cannot_be_read_is_said_and_stops_nothing() {
         ("two lines", format!("{one}\n{one}\n"), 0),
         ("nothing", String::new(), 0),
     ] {
-        let case = Case::new(name);
+        let case = Case::short(name);
         case.answer("certificate", code, &out);
         let done = case.run(&["desktop", "-Host", PROJECT, "-Quiet"]);
         case.ended_by_the_viewer(&done);
@@ -3665,15 +3788,15 @@ fn a_certificate_that_cannot_be_read_is_said_and_stops_nothing() {
 
 #[test]
 fn a_certificate_that_never_comes_is_given_up_after_30_seconds() {
-    let case = Case::new("no certificate");
+    let case = Case::short("no certificate");
     case.set("certificate.cfg", "hang=1");
-    let done = case.desktop().wait(Duration::from_secs(100));
+    let done = case.desktop().wait(Duration::from_secs(30));
     case.ended_by_the_viewer(&done);
     assert!(done.has_line(NO_FINGERPRINT), "{}", done.err);
     let waited = case.events("viewer-start")[0].0 - case.events("hang")[0].0;
     assert!(
-        (27_000..=50_000).contains(&waited),
-        "it is given 30 seconds: {waited} ms"
+        (3_000..=12_000).contains(&waited),
+        "The certificate gets 4 seconds here: {waited} ms"
     );
 }
 
@@ -3930,17 +4053,17 @@ fn a_viewer_that_closes_before_ssh_ends_is_a_lost_connection() {
 /// seconds.
 #[test]
 fn a_viewer_that_closes_while_the_host_answers_nothing_is_a_lost_connection() {
-    let case = Case::new("the viewer ends, and ssh stays");
+    let case = Case::short("the viewer ends, and ssh stays");
     case.held("answers=ok,silent ignore_eof=1");
     case.viewer("");
     let running = open_past_a_short_viewer(&case);
     case.set("viewer.close", "");
-    let done = running.wait(Duration::from_secs(90));
+    let done = running.wait(Duration::from_secs(30));
     lost_with_its_viewer(&case, &done);
     let waited = done.ended_ms - case.events("viewer-end")[0].0;
     assert!(
-        (29_000..=50_000).contains(&waited),
-        "the last answer is waited for 30 seconds: {waited} ms"
+        (5_900..=12_000).contains(&waited),
+        "The last answer gets 6 seconds here: {waited} ms"
     );
     assert_eq!(case.lines_beside_the_viewer(), (1, 1));
 }
@@ -3950,11 +4073,11 @@ fn a_viewer_that_closes_while_the_host_answers_nothing_is_a_lost_connection() {
 #[test]
 fn an_answer_owed_from_before_the_viewer_closed_is_not_the_last_one() {
     for last in ["silent", "ok"] {
-        let mut case = Case::new("an answer that is owed");
+        let case = Case::short("an answer that is owed");
         // The second line is the one stamp of the viewer's time, and is answered after its end.
-        case.change("AGENTSPACE_DESKTOP_TEST_SECONDS", Some("8".into()));
-        // 20 seconds late, the owed one would leave a wait that begins anew with it 50 to end.
-        let owed_ms = if last == "silent" { 20_000 } else { 1000 };
+        case.set("stamp.seconds", "2");
+        // An incorrect restart after the owed answer would take 10 seconds in all.
+        let owed_ms = if last == "silent" { 4_000 } else { 1000 };
         case.held(&format!("answers=ok,owed,{last} owed_ms={owed_ms}"));
         case.viewer("");
         let running = case.desktop();
@@ -3962,15 +4085,15 @@ fn an_answer_owed_from_before_the_viewer_closed_is_not_the_last_one() {
             case.events("line").len() == 2
         });
         case.set("viewer.close", "");
-        let done = running.wait(Duration::from_secs(90));
+        let done = running.wait(Duration::from_secs(30));
         if last == "ok" {
             case.ended_by_the_viewer(&done);
         } else {
             lost_with_its_viewer(&case, &done);
             let waited = done.ended_ms - case.events("viewer-end")[0].0;
             assert!(
-                (29_000..45_000).contains(&waited),
-                "30 seconds are all there are, whatever is owed: {waited} ms"
+                (5_900..9_000).contains(&waited),
+                "6 seconds are all there are here, whatever is owed: {waited} ms"
             );
         }
         assert_eq!(case.lines_beside_the_viewer(), (2, 1), "{last}");
@@ -4002,7 +4125,7 @@ fn open_past_a_short_viewer(case: &Case) -> Running {
     case.wait_for("the viewer", Duration::from_secs(30), || {
         !case.events("viewer-start").is_empty()
     });
-    thread::sleep(Duration::from_secs(6));
+    thread::sleep(Duration::from_secs(if case.short { 1 } else { 6 }));
     running
 }
 

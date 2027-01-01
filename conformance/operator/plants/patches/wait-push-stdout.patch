@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-push/src/system.rs b/crates/agentspace-push/src/system.rs
+--- a/crates/agentspace-push/src/system.rs
++++ b/crates/agentspace-push/src/system.rs
+@@ -44,5 +44,5 @@
+ /// How long the ssh's stdout is waited for once the ssh has exited on its own (step 5). It does
+ /// not apply after a kill.
+-pub const STDOUT_WAIT: Duration = Duration::from_secs(10);
++pub const STDOUT_WAIT: Duration = Duration::from_secs(9);
+
+ /// How long a stamp that is in use is tried again: `agentspace_state::write_atomically`'s 5 seconds

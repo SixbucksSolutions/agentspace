@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-launch/src/handshake.rs b/crates/agentspace-launch/src/handshake.rs
+--- a/crates/agentspace-launch/src/handshake.rs
++++ b/crates/agentspace-launch/src/handshake.rs
+@@ -19,3 +19,3 @@
+ /// The pass's wait for the result when the create succeeded: until 35 seconds after the request.
+-pub(crate) const RESULT_WAIT: Duration = Duration::from_secs(35);
++pub(crate) const RESULT_WAIT: Duration = Duration::from_secs(34);
+ /// The wait after a launcher claimed first: 60 more seconds, from the first try to withdraw.

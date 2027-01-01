@@ -5,9 +5,9 @@
 //!
 //! **The pass withdraws an unanswered request by claiming it itself**, with `abandoned`. If the
 //! pass's claim wins, no launcher can claim the request and none starts a holder. If a launcher
-//! claimed first, the pass waits on for its answer, up to 60 more seconds. These specs take as
-//! long as the spec's bounds do: about 35 seconds, 38 seconds, and 105 seconds, and run side by
-//! side.
+//! claimed first, the pass waits on for its answer, up to 60 more seconds. The three waits run with
+//! a faster monotonic clock. The real WMI calls, UTC deadline and handshake bounds stay the same.
+//! The handshake's unit test `the_bounds_are_the_specs` checks each duration independently.
 //!
 //! **The launcher in these specs is a program that never claims** (`hostname.exe`, which WMI
 //! creates and which ends at once), or the spec's own code, which claims by hand.
@@ -31,6 +31,33 @@ use common::{
     ALIAS, Captured, Change, DirWatch, FakeMatcher, Fixture, Kind, LEASE, look, parse_ms, running,
     start_watched, stub_args, stub_exe, wait_for,
 };
+
+/// Seven seconds on the pass's monotonic clock per real second. The request's UTC
+/// deadline stays on the watcher's clock, so it still gives the start of the wait.
+struct FastClock(Instant);
+
+impl agentspace_keeper_api::Clock for FastClock {
+    fn utc_now_ms(&self) -> i64 {
+        common::now_ms()
+    }
+
+    fn monotonic(&self) -> Duration {
+        self.0.elapsed() * 7
+    }
+
+    fn sleep(&self, d: Duration) {
+        std::thread::sleep(d / 7);
+    }
+}
+
+fn wait_for_launcher(
+    fx: &Fixture,
+    exe: &std::path::Path,
+    matcher: &FakeMatcher,
+) -> (Started, DirWatch) {
+    let starter = agentspace_launch::WmiStarter::with_clock(FastClock(Instant::now()));
+    common::start_watched_by(&starter, fx, &never_claims(), exe, matcher, LEASE, ALIAS)
+}
 
 fn never_claims() -> PathBuf {
     let root = std::env::var_os("SystemRoot").expect("Windows has a system root.");
@@ -117,7 +144,7 @@ fn an_unanswered_request_is_withdrawn_with_abandoned_at_35_seconds_and_a_late_la
     // (The deterministic form of this case is in spec_launcher.rs, where the claim is made first.)
     let late = std::thread::spawn(move || {
         let request = wait_for(Duration::from_secs(30), || request_in(&state))?;
-        std::thread::sleep(Duration::from_secs(34));
+        std::thread::sleep(Duration::from_secs(4));
         let end = Instant::now() + Duration::from_secs(5);
         let mut called = false;
         while Instant::now() < end {
@@ -129,12 +156,15 @@ fn an_unanswered_request_is_withdrawn_with_abandoned_at_35_seconds_and_a_late_la
                 called = true;
                 break;
             }
+            if !request.exists() {
+                break;
+            }
             std::thread::yield_now();
         }
         Some(called)
     });
 
-    let (out, watch) = start_watched(&fx, &never_claims(), &exe, &matcher, LEASE, ALIAS);
+    let (out, watch) = wait_for_launcher(&fx, &exe, &matcher);
     let late_result = late.join().expect("The late launcher did not panic.");
     assert!(late_result.is_some(), "The request was seen.");
     eprintln!(
@@ -173,15 +203,12 @@ fn an_unanswered_request_is_withdrawn_with_abandoned_at_35_seconds_and_a_late_la
         "No launcher answered, and the late one started nothing, so no result was ever written."
     );
     let cap = &watch.captured()[0];
-    // When the 35 seconds are up, and not before: the lower bound is exact, since load can only
-    // make the watcher's time later. The upper bound leaves 3 seconds for the pass's last 100 ms
-    // look and for a loaded laptop's scheduling, and still tells this wait from any longer one:
-    // the 60 more seconds of a claimed request, or 35 seconds counted from a create call that
-    // took 3 seconds or more instead of from the request.
+    // The 35 seconds take 5 on the watcher's clock. Allow 3 more for scheduling
+    // under load, still well short of the additional wait for a claimed request.
     let withdrawn = since_deadline_taken(cap, &changes[1]);
     assert!(
-        (34.95..=38.0).contains(&withdrawn),
-        "The withdrawal comes 35 seconds after the deadline was taken: {withdrawn:.2} seconds."
+        (4.95..=8.0).contains(&withdrawn),
+        "The withdrawal comes after 35 seconds on the fast clock. Real time: {withdrawn:.2} seconds."
     );
     // The late launcher runs only once it has read exactly `abandoned` and its LF in the claim, which
     // is the proof. When both files were gone by then, it made a claim of its own under the same name,
@@ -217,7 +244,7 @@ fn a_launcher_that_claimed_first_and_never_answers_holds_the_pass_for_60_more_se
     });
 
     let started = Instant::now();
-    let (out, watch) = start_watched(&fx, &never_claims(), &exe, &matcher, LEASE, ALIAS);
+    let (out, watch) = wait_for_launcher(&fx, &exe, &matcher);
     let elapsed = started.elapsed().as_secs_f64();
     assert!(
         claimant.join().expect("No panic.").is_some(),
@@ -235,8 +262,8 @@ fn a_launcher_that_claimed_first_and_never_answers_holds_the_pass_for_60_more_se
         "Step 5: the pass lost the withdrawal, waited on, and says a holder may run unrecorded."
     );
     assert!(
-        (93.0..=105.0).contains(&elapsed),
-        "35 seconds, then 60 more, counted from the first try to withdraw: {elapsed:.1} seconds."
+        (13.5..=23.6).contains(&elapsed),
+        "35 seconds, then 60 more on the fast clock. Real time: {elapsed:.1} seconds."
     );
     let cap = &watch.captured()[0];
     assert_eq!(
@@ -268,8 +295,8 @@ fn a_launcher_that_claimed_first_and_answers_late_has_its_holder_recorded() {
     let reaper = fx.reaper.clone();
     let exe2 = exe.clone();
 
-    // A launcher of the spec's own: it claims at once, then answers 38 seconds after the request,
-    // past the 35 seconds of the first wait, with a holder it started itself.
+    // Claim at once and answer with a real holder after 7 seconds, between the two
+    // deadlines (5 and about 13.6 real seconds).
     let claimant = std::thread::spawn(move || {
         let request = wait_for(Duration::from_secs(30), || request_in(&state))?;
         let seen = Instant::now();
@@ -282,7 +309,7 @@ fn a_launcher_that_claimed_first_and_answers_late_has_its_holder_recorded() {
             .ok()?;
         f.write_all(b"launcher 4242\n").ok()?;
         drop(f);
-        std::thread::sleep(Duration::from_secs(38).saturating_sub(seen.elapsed()));
+        std::thread::sleep(Duration::from_secs(7).saturating_sub(seen.elapsed()));
         let child = Command::new(&exe2)
             .raw_arg(stub_args("stub_sleep"))
             .current_dir(&profile)
@@ -310,7 +337,7 @@ fn a_launcher_that_claimed_first_and_answers_late_has_its_holder_recorded() {
     });
 
     let started = Instant::now();
-    let (out, _watch) = start_watched(&fx, &never_claims(), &exe, &matcher, LEASE, ALIAS);
+    let (out, _watch) = wait_for_launcher(&fx, &exe, &matcher);
     let elapsed = started.elapsed().as_secs_f64();
     let (pid, created) = claimant
         .join()
@@ -330,8 +357,8 @@ fn a_launcher_that_claimed_first_and_answers_late_has_its_holder_recorded() {
         Started::Failed(why) => panic!("The late answer was not taken: {why}"),
     }
     assert!(
-        (37.5..=50.0).contains(&elapsed),
-        "The pass waited on past 35 seconds for the launcher that claimed first: {elapsed:.1} seconds."
+        (6.95..=17.0).contains(&elapsed),
+        "The pass waited past 35 seconds on the fast clock. Real time: {elapsed:.1} seconds."
     );
     assert!(running(pid, &created), "The holder runs.");
     assert!(fx.launch_files().is_empty(), "All three files are gone.");

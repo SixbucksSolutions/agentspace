@@ -138,6 +138,20 @@ pub fn read_epic(
     board: &str,
     ticket: u64,
 ) -> Result<Epic, BoardError> {
+    read_epic_with_timeout(ctx, files, unprotect, board, ticket, std::convert::identity)
+}
+
+/// The integration test checks the actual bound and shortens only the wait.
+/// A normal read passes the bound through unchanged.
+#[doc(hidden)]
+pub fn read_epic_with_timeout(
+    ctx: &Context,
+    files: &dyn Files,
+    unprotect: &dyn Unprotect,
+    board: &str,
+    ticket: u64,
+    timeout: impl FnOnce(Duration) -> Duration,
+) -> Result<Epic, BoardError> {
     if !board_is_normalized(board) {
         return Err(BoardError::UnknownBoard);
     }
@@ -145,7 +159,7 @@ pub fn read_epic(
         return Err(BoardError::UnknownTicket);
     }
     let (port, bearer) = find_board(ctx, files, unprotect)?;
-    read_at(&port, &bearer, board, ticket, REQUEST_TIMEOUT)
+    read_at(&port, &bearer, board, ticket, timeout(REQUEST_TIMEOUT))
     // The bearer is dropped, and so zeroed, here, whatever the outcome.
 }
 

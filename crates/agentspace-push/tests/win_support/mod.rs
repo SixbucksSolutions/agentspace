@@ -560,6 +560,19 @@ exit /b %ERRORLEVEL%\r\n";
     /// answers from this rig's variables, and the stand-in is started with them and in the rig's
     /// working folder, so the test process's environment is never read or changed.
     pub fn push_for(&self, say: &FakeSay, alias: &str, forced: bool, host: &str) -> Duration {
+        self.push_configured(say, alias, forced, host, std::convert::identity)
+    }
+
+    /// Gives a test the push's ssh to set its limits. The working folder and
+    /// environment still come from the rig alone.
+    pub fn push_configured(
+        &self,
+        say: &FakeSay,
+        alias: &str,
+        forced: bool,
+        host: &str,
+        configure: impl Fn(agentspace_push::SystemSsh) -> agentspace_push::SystemSsh,
+    ) -> Duration {
         let ctx = self.context();
         let (lookup, setup) = self.lookup_and_setup();
         let started = Instant::now();
@@ -570,7 +583,7 @@ exit /b %ERRORLEVEL%\r\n";
             alias,
             forced,
             lookup,
-            &|ssh| ssh.with_command_setup(setup.clone()),
+            &|ssh| configure(ssh).with_command_setup(setup.clone()),
             host,
         );
         started.elapsed()

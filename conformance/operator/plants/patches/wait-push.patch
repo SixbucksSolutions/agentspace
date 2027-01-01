@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-push/src/system.rs b/crates/agentspace-push/src/system.rs
+--- a/crates/agentspace-push/src/system.rs
++++ b/crates/agentspace-push/src/system.rs
+@@ -40,5 +40,5 @@
+ /// The push's limit, from the moment its ssh starts: the content written, stdin closed, and the
+ /// ssh's exit (operator.md, What the laptop sends, steps 3 and 4).
+-pub const SSH_LIMIT: Duration = Duration::from_secs(20);
++pub const SSH_LIMIT: Duration = Duration::from_secs(19);
+
+ /// How long the ssh's stdout is waited for once the ssh has exited on its own (step 5). It does

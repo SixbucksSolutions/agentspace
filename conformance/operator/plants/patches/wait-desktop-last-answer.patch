@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-operator/src/desktop.rs b/crates/agentspace-operator/src/desktop.rs
+--- a/crates/agentspace-operator/src/desktop.rs
++++ b/crates/agentspace-operator/src/desktop.rs
+@@ -183,3 +183,3 @@
+             port: Duration::from_secs(10),
+-            last_answer: Duration::from_secs(30),
++            last_answer: Duration::from_secs(29),
+             close: Duration::from_secs(10),

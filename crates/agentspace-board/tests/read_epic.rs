@@ -437,10 +437,9 @@ fn an_answer_that_stops_short_does_not_answer() {
     }
 }
 
-/// The one test that waits the full 30 seconds: a board that reads the request and never
-/// answers. Each request has 30 seconds, from the start of its connection to the last byte of its
-/// answer (lease-api.md, Bounds). The read runs on its own thread, so that a client with no
-/// timeout fails this test at 90 seconds and does not wedge the run.
+/// A board that reads the request and never answers. Check the 30 seconds from the start
+/// of the connection to the last byte of the answer (lease-api.md, Bounds), then give
+/// the real socket two seconds. A separate thread bounds even a client with no timeout.
 #[test]
 fn slow_a_board_that_never_answers_is_given_up_on_after_30_seconds() {
     use std::sync::{Arc, mpsc};
@@ -450,7 +449,18 @@ fn slow_a_board_that_never_answers_is_given_up_on_after_30_seconds() {
     {
         let world = Arc::clone(&world);
         std::thread::spawn(move || {
-            let outcome = match world.read(BOARD, 52) {
+            let read = agentspace_board::read_epic_with_timeout(
+                &world.ctx,
+                &agentspace_push::StdFiles,
+                &FakeDpapi,
+                BOARD,
+                52,
+                |bound| {
+                    assert_eq!(bound, Duration::from_secs(30));
+                    Duration::from_secs(2)
+                },
+            );
+            let outcome = match read {
                 Err(BoardError::Internal(msg)) => Ok(msg),
                 other => Err(name_of(&other)),
             };
@@ -458,19 +468,19 @@ fn slow_a_board_that_never_answers_is_given_up_on_after_30_seconds() {
         });
     }
     let outcome = rx
-        .recv_timeout(Duration::from_secs(90))
-        .expect("the read did not end within 90 seconds");
+        .recv_timeout(Duration::from_secs(15))
+        .expect("The read did not end within 15 seconds");
     let elapsed = started.elapsed();
     let msg = outcome.unwrap_or_else(|name| panic!("expected Internal, got {name}"));
     world.check_message(&msg);
     assert_eq!(msg, msg_no_answer(world.standin.port));
     assert!(
-        elapsed >= Duration::from_secs(25),
-        "ended after {elapsed:?}, before the 30 seconds were up"
+        elapsed >= Duration::from_millis(1_950),
+        "Ended after {elapsed:?}, before the two seconds were up"
     );
     assert!(
-        elapsed < Duration::from_secs(45),
-        "ended after {elapsed:?}, long past the 30 seconds"
+        elapsed < Duration::from_secs(8),
+        "Ended after {elapsed:?}, long past the two seconds"
     );
     assert_eq!(world.requests().len(), 1);
 }

@@ -813,7 +813,27 @@ pub fn start_watched(
     lease: &str,
     alias: &str,
 ) -> (Started, DirWatch) {
-    let starter = agentspace_launch::WmiStarter::new();
+    start_watched_by(
+        &agentspace_launch::WmiStarter::new(),
+        fx,
+        own_exe,
+        ssh_exe,
+        matcher,
+        lease,
+        alias,
+    )
+}
+
+/// The same watcher and reaper with a starter that the test supplies.
+pub fn start_watched_by(
+    starter: &dyn Starter,
+    fx: &Fixture,
+    own_exe: &Path,
+    ssh_exe: &Path,
+    matcher: &FakeMatcher,
+    lease: &str,
+    alias: &str,
+) -> (Started, DirWatch) {
     let req = StartRequest {
         state_dir: &fx.state,
         profile: &fx.profile,

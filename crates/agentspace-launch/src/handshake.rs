@@ -336,6 +336,17 @@ where
     }
 }
 
+#[test]
+fn the_bounds_are_the_specs() {
+    assert_eq!(DEADLINE, Duration::from_secs(30));
+    assert_eq!(RESULT_WAIT, Duration::from_secs(35));
+    assert_eq!(CLAIMED_WAIT, Duration::from_secs(60));
+    assert_eq!(POLL, Duration::from_millis(100));
+    assert_eq!(CREATE_TRIES, 3);
+    assert_eq!(CREATE_GAP, Duration::from_secs(2));
+    assert_eq!(CREATE_BOUND, Duration::from_secs(10));
+}
+
 // Windows only: the request's schema takes only Windows full paths, and these tests write real
 // requests in a throwaway folder.
 #[cfg(all(test, windows))]
@@ -1186,16 +1197,5 @@ mod tests {
                 r#""C:\Windows\System32\cmd.exe" /d /c ""C:\Tools\stub holder\ssh-stub.cmd" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}""#
             )
         );
-    }
-
-    #[test]
-    fn the_bounds_are_the_specs() {
-        assert_eq!(DEADLINE, Duration::from_secs(30));
-        assert_eq!(RESULT_WAIT, Duration::from_secs(35));
-        assert_eq!(CLAIMED_WAIT, Duration::from_secs(60));
-        assert_eq!(POLL, Duration::from_millis(100));
-        assert_eq!(CREATE_TRIES, 3);
-        assert_eq!(CREATE_GAP, Duration::from_secs(2));
-        assert_eq!(CREATE_BOUND, Duration::from_secs(10));
     }
 }

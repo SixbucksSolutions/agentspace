@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-operator/src/desktop.rs b/crates/agentspace-operator/src/desktop.rs
+--- a/crates/agentspace-operator/src/desktop.rs
++++ b/crates/agentspace-operator/src/desktop.rs
+@@ -177,3 +177,3 @@
+             ask: Duration::from_secs(120),
+-            certificate: Duration::from_secs(30),
++            certificate: Duration::from_secs(29),
+             direct: Duration::from_secs(15),

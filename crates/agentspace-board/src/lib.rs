@@ -5,4 +5,6 @@ mod block;
 mod client;
 
 pub use block::{BlockError, plan_block};
+#[doc(hidden)]
+pub use client::read_epic_with_timeout;
 pub use client::{BoardError, Epic, read_epic};

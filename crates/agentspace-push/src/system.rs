@@ -480,6 +480,20 @@ pub fn push_to_host_using(
     }
 }
 
+#[test]
+fn the_push_sets_the_real_ssh_and_stdout_limits_before_any_test_override() {
+    let root = tempfile::tempdir().unwrap();
+    let ctx = Context {
+        home: root.path().to_owned(),
+        local_app_data: Some(root.path().to_owned()),
+        system_root: root.path().to_owned(),
+        nested: false,
+    };
+    let ssh = SystemSsh::with_lookup(&ctx, Arc::new(|_| None));
+    assert_eq!(ssh.limit, Duration::from_secs(20));
+    assert_eq!(ssh.stdout_wait, Duration::from_secs(10));
+}
+
 /// The caller-mode relay on a real child: a `.cmd` stand-in for ssh, named through the seam
 /// variable and run in a throwaway folder (operator.md, The test seam; What the laptop sends,
 /// step 2).

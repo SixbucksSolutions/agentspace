@@ -126,29 +126,29 @@ fn forwarded(port: u16) -> Forwarded {
 /// The end of each line that says that the command goes on without a viewer to wait for.
 const HOLDS: &str = "This command keeps the connection open until you end it with Ctrl+C.";
 
-/// Every wait of the command. A unit test passes short ones.
+/// Every wait of the command. Integration tests pass short ones by argument.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Timing {
+pub struct Timing {
     /// For the host's answer about Tailscale.
-    ask: Duration,
+    pub ask: Duration,
     /// For the fingerprint of the host's certificate.
-    certificate: Duration,
+    pub certificate: Duration,
     /// For a direct connection over Tailscale, before the viewer opens.
-    direct: Duration,
+    pub direct: Duration,
     /// For the held connection's first answer.
-    first_answer: Duration,
+    pub first_answer: Duration,
     /// For each later one.
-    answer: Duration,
+    pub answer: Duration,
     /// Between two stamps of the proof of life.
     stamp: Duration,
     /// For the tunnel's port to take a connection.
     port: Duration,
     /// For the host's answer once the viewer has ended.
-    last_answer: Duration,
+    pub last_answer: Duration,
     /// For ssh to end by itself once its stdin is closed.
     close: Duration,
     /// A viewer that ends sooner than this may have handed over to one already open, or failed.
-    short_viewer: Duration,
+    pub short_viewer: Duration,
     /// For the host's script to install Tailscale. It is a download of 171 MB, and an installer that
     /// the script never stops.
     install: Duration,
@@ -158,15 +158,15 @@ struct Timing {
     /// For a person to approve the host on Tailscale.
     approval: Duration,
     /// Between two questions of whether they have.
-    poll: Duration,
+    pub poll: Duration,
     /// For the host's DCV to listen, once `-Join` had it started.
-    start: Duration,
+    pub start: Duration,
 }
 
 impl Timing {
-    /// The product's waits, with the stamps' interval [`TEST_SECONDS_VAR`] gives, when it holds 1 to
+    /// The product's waits, with the stamps' interval `AGENTSPACE_DESKTOP_TEST_SECONDS` gives, when it holds 1 to
     /// 4 digits that are not 0. Any other value is as if it were unset.
-    fn product(lookup: &dyn Fn(&str) -> Option<OsString>) -> Timing {
+    pub fn product(lookup: &dyn Fn(&str) -> Option<OsString>) -> Timing {
         let seconds = lookup(TEST_SECONDS_VAR)
             .and_then(|value| value.into_string().ok())
             .filter(|v| (1..=4).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit()))
@@ -240,7 +240,17 @@ impl Way {
 
 /// `desktop` for the host `key` names. With `join`, the host joins Tailscale first.
 pub(crate) fn desktop(parts: &Parts, key: &HostKey, join: bool) -> Result<(), Failure> {
-    let timing = &Timing::product(&|name| parts.reach.variable(name));
+    let timing = Timing::product(&|name| parts.reach.variable(name));
+    desktop_with_timing(parts, key, join, &timing)
+}
+
+/// The same command with waits supplied by the caller. Only the integration tests shorten them.
+pub fn desktop_with_timing(
+    parts: &Parts,
+    key: &HostKey,
+    join: bool,
+    timing: &Timing,
+) -> Result<(), Failure> {
     let registry = read_registry(&parts.ctx.home)?;
     let host = resolve(&registry, key)?;
     let name = key.host_name();
