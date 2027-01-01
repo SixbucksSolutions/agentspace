@@ -25,6 +25,8 @@
 pub mod ca_verdict;
 #[path = "host_given.rs"]
 mod host_given;
+#[path = "standin.rs"]
+mod standin;
 #[path = "warm.rs"]
 mod warm;
 
@@ -465,7 +467,7 @@ pub fn invocation_json(status: &str, stdout: &str) -> String {
 fn standin_exe() -> &'static Path {
     static EXE: OnceLock<PathBuf> = OnceLock::new();
     EXE.get_or_init(|| {
-        let src = include!("standin.rs");
+        let src = standin::SOURCE;
         let tag = sha256_hex(src.as_bytes())[..16].to_string();
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("operator-standin");
         fs::create_dir_all(&dir).expect("the stand-in's build folder");
