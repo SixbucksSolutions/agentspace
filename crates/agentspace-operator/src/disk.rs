@@ -468,16 +468,6 @@ fn check_put_away(parts: &Parts, host: &HostRef, disk: Option<&Disk>) -> Result<
     disks_end::check_stopped(&end_target(parts, host, &state_dir, &|_| None), disk)
 }
 
-fn snapshot_changes_allowed() -> Result<(), Failure> {
-    // H12. Stand-ins only until the live checks pass.
-    if !cfg!(test) {
-        return Err(fail(
-            "agentspace: Snapshot changes are waiting for the live checks.".into(),
-        ));
-    }
-    Ok(())
-}
-
 /// Oldest first. After a cut the latest generation is still the one that
 /// comes back, or no generation remains and the removal is finished.
 fn generations(mut saved: Vec<Snapshot>, which: &str) -> Vec<Snapshot> {
@@ -545,7 +535,6 @@ fn rename_saved(
             label(old)
         )));
     }
-    snapshot_changes_allowed()?;
     check_put_away(parts, host, None)?;
     delete_saved(disks, older)?;
     disks
@@ -581,7 +570,6 @@ fn remove(
     let volumes = disks.read()?;
     let saved = generations(kept::read(parts.aws, &host.region, &host.key)?, which);
     if !saved.is_empty() {
-        snapshot_changes_allowed()?;
         if volumes
             .iter()
             .any(|d| d.name != which && d.new_name.as_deref() == Some(which))

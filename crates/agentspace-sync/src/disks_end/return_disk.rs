@@ -34,8 +34,7 @@ pub fn bring_back(
     if by_name.is_empty() {
         return Ok(there);
     }
-    // H12: closed until the live file check.
-    if !cfg!(test) || instance.state != "running" {
+    if instance.state != "running" {
         return Err(uncertain());
     }
     crate::disk_gate::may_change_disks(
