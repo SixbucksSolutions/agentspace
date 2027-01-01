@@ -12,7 +12,7 @@ case $2 in
     fi
     ;;
   describe-snapshots)
-    for arg do
+    for arg; do
       if [ "$arg" = "Name=tag-key,Values=agentspace-kept" ]; then
         echo '{"Snapshots":[]}'
         exit 0

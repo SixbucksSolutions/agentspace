@@ -13,7 +13,9 @@ pub fn bring_back(
 ) -> Result<Vec<Disk>, Failure> {
     let saved = kept::read(disks.aws, disks.region, disks.key)?;
     if !saved.is_empty() {
-        return Err(crate::step_failed("agentspace: A kept disk needs to be restored."));
+        return Err(crate::step_failed(
+            "agentspace: A kept disk needs to be restored.",
+        ));
     }
     disks.read()
 }
