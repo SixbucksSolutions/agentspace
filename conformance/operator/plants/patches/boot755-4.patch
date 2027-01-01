@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-sync/src/boot_disk/put.rs b/crates/agentspace-sync/src/boot_disk/put.rs
+--- a/crates/agentspace-sync/src/boot_disk/put.rs
++++ b/crates/agentspace-sync/src/boot_disk/put.rs
+@@ -307,7 +307,6 @@
+     if disk.machine.as_ref() != Some(&m.id)
+         || !disk.standard
+         || disk.zone != m.zone
+-        || disk.size != saved.size
+     {
+         return Err(UNKNOWN);
+     }

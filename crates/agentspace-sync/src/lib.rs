@@ -68,6 +68,7 @@
 #![forbid(unsafe_code)]
 
 mod archive;
+pub mod boot_disk;
 mod bootstrap;
 mod capacity;
 mod console;

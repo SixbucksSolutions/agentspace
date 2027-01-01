@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/boot_disk/restore.rs b/crates/agentspace-sync/src/boot_disk/restore.rs
+--- a/crates/agentspace-sync/src/boot_disk/restore.rs
++++ b/crates/agentspace-sync/src/boot_disk/restore.rs
+@@ -192,7 +192,7 @@
+     let Some((_, code)) = before.rsplit_once("An error occurred (") else {
+         return false;
+     };
+-    !code.is_empty()
++    code.contains("VolumeInitializationRate")
+         && !matches!(
+             code,
+             "InternalError"

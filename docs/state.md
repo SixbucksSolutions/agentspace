@@ -3546,6 +3546,7 @@ own folder, and every rule of this section binds each. It holds:
 | `id_ed25519-cert.pub` | The operator's certificate, key ID `operator-<host name>`, valid one hour | The same |
 | `provision.log` | The provisioning run's log, which the run opens for append as its first step, creating it if it is missing | [The provisioning run's log](#the-provisioning-runs-log) |
 | `provision.lock` | The provisioning run's lock: held while a run is running, from v0.09 while a person's `deploy` of the host is (pin P34), and while a `disk` that changes one or, from v1.20, a `grow` is (D252 A8) | [The provisioning run's lock](#the-provisioning-runs-lock) |
+| `boot-disk.json` | The first stopped observation and the last boot disk action (D268 J5) | [The boot disk observation](#the-boot-disk-observation) |
 | `localswim-pushed.json` | The host's push stamp, for every host (D128) | [A host's push stamp](#a-hosts-push-stamp) |
 | `install-warnings` | A copy of the host's install warnings that a build before v1.19 made, and that a killed run or a failed removal of its left (D138 S1). Nothing writes or reads one from v1.19 (#0652); `retire` removes it like the folder's other files | None |
 | `desktop-<hex>.dcv` (from v1.15) | The connection file `agentspace-operator desktop` gives Amazon DCV's viewer: the address and port of the host's desktop, and no user or password. One for each running `desktop`, `<hex>` one or more hexadecimal digits, removed as the command ends. A command ended by Ctrl+C can leave one, and a later `desktop` for the host removes it once it is older than a day. It holds the host's address on Tailscale, so it MUST NOT be committed or printed. DCV's viewer has opened a host's desktop from a file of this form (2026-12-25), and not yet from one this command wrote | [operator.md, desktop](operator.md#desktop) |
@@ -3587,6 +3588,32 @@ own folder, and every rule of this section binds each. It holds:
 - **A file in a host's folder needs no platform member**, since the folder's name carries the
   platform (D91; architect, 2026-11-26, for v0.12-T01, pins P5 and P14): the push stamp, the key,
   the certificate, the log and the lock keep their v0.11 forms on every platform.
+
+### The boot disk observation
+
+From v1.26, `boot-disk.json` is one UTF-8 JSON object in the host's folder.
+The operator writes it under `provision.lock` by [atomic replacement](#replacing-a-file).
+A dry run and a status read MUST NOT write it. The guard and the manual command
+use the same record. A retire removes it with the host's other files.
+
+| Member | Meaning |
+|---|---|
+| `machine` | The instance ID, private to the laptop |
+| `launch` | The exact EC2 `LaunchTime` string from the stopped observation, or null |
+| `stopped` | The first observation of this machine stopped with that launch, or null |
+| `at` | The time of this pass |
+| `state` | One of `observed`, `saving`, `detached`, `away`, `waiting`, `held`, `active`, `returning` and `back` |
+
+Both `stopped` and `at` are UTC strings in `YYYY-MM-DDTHH:MM:SSZ` form when present.
+The last three states have null `launch` and `stopped`. A return clears the observation
+before its first AWS call, even if the attempt fails. A missing or unreadable record,
+a changed machine or launch, or a clock that went backwards starts a new day at
+the next stopped observation. A manual put-away MAY skip the day alone.
+
+The file MUST NOT identify a volume to attach or delete. Each pass reads the root
+mapping, the volumes and the host's own snapshots from AWS as needed. A cut can
+leave the recorded action behind the actual one. The next pass uses AWS's answer
+even then (D268 J7 to J10).
 
 ### The operator's key and certificate
 
