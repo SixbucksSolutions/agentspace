@@ -572,6 +572,102 @@ mod tests {
 
     use super::*;
 
+    use crate::tests::{FakeSay, ID};
+    use std::collections::VecDeque;
+
+    struct StackWait(RefCell<VecDeque<(&'static str, Value)>>);
+
+    impl Aws for StackWait {
+        fn call(&self, call: &Call) -> Result<Value, AwsError> {
+            let (operation, answer) = self.0.borrow_mut().pop_front().expect("Unexpected call");
+            assert_eq!(call.operation, operation);
+            Ok(answer)
+        }
+    }
+
+    #[test]
+    fn only_the_last_look_can_refuse_a_retry_for_a_missing_boot_disk() {
+        const MESSAGE: &str = "agentspace: The boot disk of 'example' is put away, so its machine was not started. A lease brings it back.";
+        let machine = |launch: &str, mappings: &Value| {
+            (
+                "describe-instances",
+                json!({"Reservations":[{"Instances":[{
+                    "InstanceId":ID, "State":{"Name":"stopped"}, "LaunchTime":launch,
+                    "StateReason":{"Code":"Server.InternalError"},
+                    "RootDeviceName":"/dev/sda1", "BlockDeviceMappings":mappings
+                }]}]}),
+            )
+        };
+        let stack = (
+            "describe-stacks",
+            json!({"Stacks":[{"StackStatus":"UPDATE_IN_PROGRESS"}]}),
+        );
+        let attached =
+            json!([{"DeviceName":"/dev/sda1","Ebs":{"VolumeId":"vol-1234567890abcdef0"}}]);
+        let away = json!([]);
+        for (first, last, starts) in [
+            (&attached, &away, false),
+            (&attached, &attached, true),
+            (&away, &attached, true),
+            (&attached, &json!([{}]), true),
+        ] {
+            let mut answers = VecDeque::from([
+                machine("before", &attached),
+                machine("after", first),
+                stack.clone(),
+                machine("after", last),
+                stack.clone(),
+            ]);
+            if starts {
+                answers.push_back(("start-instances", json!({})));
+            }
+            let aws = StackWait(RefCell::new(answers));
+            let say = FakeSay::default();
+            let log = RefCell::new(Vec::new());
+            let record = |outcome: &str, _: Option<&str>, why: Option<&str>| {
+                log.borrow_mut()
+                    .push((outcome.to_string(), why.unwrap_or_default().to_string()));
+            };
+            let watch = RunWatch::new(
+                "example",
+                &record,
+                &|| None,
+                &|_| panic!("Unexpected note"),
+                None,
+            );
+            let mut look = watch.before_a_wait(
+                &aws,
+                &say,
+                agentspace_operator_api::DEFAULT_REGION,
+                "agentspace-host-example",
+                Some(ID),
+                Wait::Update,
+            );
+            look.look();
+            assert!(log.borrow().is_empty());
+            look.look();
+            if starts {
+                assert_eq!(watch.started_from.borrow().as_deref(), Some("after"));
+                assert_eq!(
+                    *log.borrow(),
+                    [(
+                        "start-again".to_string(),
+                        "Server.InternalError".to_string()
+                    )]
+                );
+            } else {
+                look.look();
+                assert!(watch.started_from.borrow().is_none());
+                assert_eq!(
+                    *log.borrow(),
+                    [("not-started".to_string(), MESSAGE.to_string())]
+                );
+                assert_eq!(say.lines(), [format!("warning: {MESSAGE}")]);
+            }
+            assert!(aws.0.borrow().is_empty());
+        }
+    }
+
     /// The whole list, and beside it every other code that AWS documents and what only looks like one of it.
     #[test]
     fn only_a_code_of_a_start_that_failed_is_one() {

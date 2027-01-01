@@ -1111,6 +1111,66 @@ esac\n";
     }
 
     #[test]
+    fn no_mapping_at_the_root_refuses_the_start_before_the_gate_or_the_wait() {
+        for state in ["stopped", "stopping"] {
+            for mappings in [
+                json!([]),
+                json!([{"DeviceName":"/dev/sdb", "Ebs":{"VolumeId":"vol-1234567890abcdef0"}}]),
+            ] {
+                let machine = json!({"State":{"Name":state}, "RootDeviceName":"/dev/sda1",
+                    "BlockDeviceMappings":mappings});
+                let aws = Script::new(vec![(
+                    "describe-instances",
+                    Ok(json!({"Reservations":[{"Instances":[machine]}]})),
+                )]);
+                let log = Log::default();
+                let gate = LoggedGate {
+                    log: log.share(),
+                    refuses: None,
+                };
+                let failure =
+                    start_and_wait_for(&aws, HOST_REGION, &log, &fake(), ID, OTHER_ALIAS, &gate)
+                        .unwrap_err();
+                assert_eq!(
+                    failure.message,
+                    "agentspace: The boot disk of 'example.windows-amd64' is put away, so its machine was not started. A lease brings it back."
+                );
+                assert_eq!(failure.caller, CallerFailure::Same);
+                assert!(log.0.borrow().is_empty());
+                assert_eq!(aws.calls.borrow().len(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_present_or_uncertain_boot_disk_leaves_the_start_to_ec2() {
+        let root = json!({"DeviceName":"/dev/sda1","Ebs":{"VolumeId":"vol-1234567890abcdef0"}});
+        for mut machine in [
+            json!({"BlockDeviceMappings":[]}),
+            json!({"RootDeviceName":"/dev/sda1"}),
+            json!({"RootDeviceName":"/dev/sda1", "BlockDeviceMappings":[{}]}),
+            json!({"RootDeviceName":"/dev/sda1", "BlockDeviceMappings":[{"DeviceName":"/dev/sda1"}]}),
+            json!({"RootDeviceName":"/dev/sda1", "BlockDeviceMappings":[root, root]}),
+            json!({"RootDeviceName":"/dev/sda1", "BlockDeviceMappings":[root]}),
+        ] {
+            machine["State"] = json!({"Name":"stopped"});
+            let aws = Script::new(vec![
+                (
+                    "describe-instances",
+                    Ok(json!({"Reservations":[{"Instances":[machine]}]})),
+                ),
+                ("start-instances", Ok(json!({}))),
+                ping(Some("Online")),
+                sent(),
+                invocation("Success", "patched"),
+            ]);
+            let f = fake();
+            start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
+            assert!(aws.answers.borrow().is_empty());
+        }
+    }
+
+    #[test]
     fn a_stopped_box_is_started_and_waited_for() {
         let aws = Script::new(vec![
             state("stopped"),

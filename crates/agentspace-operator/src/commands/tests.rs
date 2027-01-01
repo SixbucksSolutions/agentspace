@@ -1229,8 +1229,78 @@ fn status_of_an_instance_going_away_with_no_root_volume_prints_disk_as_a_dash() 
 }
 
 #[test]
-fn status_of_an_instance_not_going_away_with_no_root_volume_still_fails() {
-    for state in ["pending", "running", "stopping", "stopped"] {
+fn a_stopped_host_with_no_mapping_at_its_root_has_no_boot_disk() {
+    for count in [0, 1] {
+        let mut answer = instance("stopped");
+        // Keep either no mappings or just the data disk.
+        answer["Reservations"][0]["Instances"][0]["BlockDeviceMappings"]
+            .as_array_mut()
+            .unwrap()
+            .truncate(count);
+        let home = home_with_cache("status-no-boot-disk");
+        let rig = Rig::new(&home, false, false, vec![ok(answer)]);
+        rig.run(&request(Command::Status)).unwrap();
+        assert_eq!(
+            rig.say.lines(),
+            [
+                "Hostname  architect".to_string(),
+                format!("Instance  {ID}"),
+                "State     stopped".to_string(),
+                "Type      m9g.xlarge".to_string(),
+                "Disk      no boot disk".to_string(),
+                "SSM       -".to_string(),
+            ]
+        );
+        assert_eq!(rig.aws.calls().len(), 1);
+    }
+}
+
+#[test]
+fn a_stopped_host_with_an_uncertain_root_still_fails_status() {
+    let root = json!({"DeviceName":"/dev/sda1", "Ebs":{"VolumeId":VOLUME}});
+    for (member, value) in [
+        ("RootDeviceName", json!(null)),
+        ("RootDeviceName", json!("  ")),
+        ("BlockDeviceMappings", json!(null)),
+        ("BlockDeviceMappings", json!({})),
+        ("BlockDeviceMappings", json!([{}])),
+        ("BlockDeviceMappings", json!([{"DeviceName":"/dev/sda1"}])),
+        ("BlockDeviceMappings", json!([root, root])),
+    ] {
+        let mut answer = instance("stopped");
+        answer["Reservations"][0]["Instances"][0][member] = value;
+        let home = home_with_cache("status-uncertain-root");
+        let rig = Rig::new(&home, false, false, vec![ok(answer)]);
+        let failure = rig.run(&request(Command::Status)).unwrap_err();
+        assert!(failure.message.contains(member));
+        assert_eq!(failure.caller, CallerFailure::CouldNotReach);
+        assert!(rig.say.lines().is_empty());
+        assert_eq!(rig.aws.calls().len(), 1);
+    }
+}
+
+#[test]
+fn up_of_a_host_with_no_boot_disk_leaves_no_start_line() {
+    for state in ["stopping", "stopped"] {
+        let mut answer = instance(state);
+        answer["Reservations"][0]["Instances"][0]["BlockDeviceMappings"] = json!([]);
+        let home = home_with_cache("up-no-boot-disk");
+        let rig = Rig::new(&home, false, false, vec![ok(answer)]);
+        let failure = rig.run(&request(Command::Up)).unwrap_err();
+        assert_eq!(
+            failure.message,
+            "agentspace: The boot disk of 'swimcoach' is put away, so its machine was not started. A lease brings it back."
+        );
+        assert!(start_lines(&rig.ctx.home).is_empty());
+        assert!(rig.say.lines().is_empty());
+        assert!(rig.reach.calls().is_empty());
+        assert_eq!(rig.aws.calls().len(), 1);
+    }
+}
+
+#[test]
+fn status_of_a_pending_running_or_stopping_host_with_no_root_volume_still_fails() {
+    for state in ["pending", "running", "stopping"] {
         for (form, answer) in without_root_volume(state) {
             let home = home_with_cache("status-no-root-volume");
             let rig = Rig::new(&home, false, false, vec![ok(answer)]);
