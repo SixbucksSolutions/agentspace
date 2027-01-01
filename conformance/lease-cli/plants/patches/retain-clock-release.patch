@@ -1,0 +1,11 @@
+--- a/crates/agentspace-cli/src/commands/release.rs
++++ b/crates/agentspace-cli/src/commands/release.rs
+@@ -60,7 +60,7 @@
+         .filter(|(k, _)| k == &key)
+         .map(|(_, rows)| rows.as_slice());
+     let mut next = file.clone();
+-    let reversed = disks::protect(&mut next.leases, &key, now);
++    let reversed = false;
+     let changed = match record.state.as_str() {
+         "unsatisfiable" => false,
+         "pending" | "ready" | "released" => {

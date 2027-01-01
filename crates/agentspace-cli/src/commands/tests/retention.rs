@@ -525,3 +525,114 @@ fn a_typo_on_either_set_of_terms_leaves_the_record_and_lists_only_this_host() {
         }
     }
 }
+
+#[test]
+fn forwarded_lookup_still_precedes_the_lock() {
+    let env = home(vec![record(ID_A, "ready", Some("fake"))]);
+    std::fs::create_dir(env.state_dir().join("leases.lock")).unwrap();
+    for id in [ID_A, ID_B] {
+        let out = run(
+            &env,
+            &["--asked-by", "elsewhere", "lease", "release", id],
+            NOW,
+            Fake::new("fake", &Log::default()),
+        );
+        assert_eq!(out.exit_code, 3);
+        assert!(err(&out)["code"] == "not_found");
+    }
+}
+
+#[test]
+fn a_clock_step_at_creation_cannot_split_an_overlap() {
+    for new in [true, false] {
+        let mut a = ready(ID_A);
+        a.created_at = format_time(NOW - 2);
+        let env = home(vec![a]);
+        terms(&env, new);
+        let key = lease_key(&env.records()[0]);
+        let out = run(
+            &env,
+            &create(&[]),
+            NOW - 6,
+            Fake::new("fake", &Log::default()),
+        );
+        assert!(success(&out)["state"] == "ready");
+        assert!(env.records().iter().all(|r| !r.disks_end));
+        assert!(out.stderr.is_empty() && env.talk.take().contains("clock went back"));
+        release(&env, ID_B, &["--retain-data-dir", "maple-source"], NOW - 4);
+        release(&env, ID_A, &[], NOW + 1);
+        assert_eq!(ends(&env.records(), &key, NOW + 3), Ends::Never);
+    }
+}
+
+#[test]
+fn a_clock_step_at_release_cannot_split_an_overlap() {
+    for new in [true, false] {
+        let mut a = ready(ID_A);
+        a.disks_end = new;
+        let env = home(vec![a]);
+        terms(&env, true);
+        let key = lease_key(&env.records()[0]);
+        let out = run(&env, &create(&[]), NOW, Fake::new("fake", &Log::default()));
+        assert!(success(&out)["state"] == "ready");
+        env.talk.take();
+        let message = release(&env, ID_A, &["--retain-data-dir", "maple-source"], NOW - 2);
+        assert!(env.records().iter().all(|r| !r.disks_end));
+        assert!(message.contains("clock went back"));
+        release(&env, ID_B, &[], NOW + 5);
+        assert_eq!(ends(&env.records(), &key, NOW + 7), Ends::Never);
+    }
+}
+
+#[test]
+fn a_resize_before_a_sibling_release_protects_both_sides_only_on_this_host() {
+    let mut prior = record(ID_B, "released", Some("fake"));
+    prior.disks_end = true;
+    prior.released_at = Some(format_time(NOW + 5));
+    for same in [true, false] {
+        let mut other = prior.clone();
+        if !same {
+            other.host = Some("a-sibling".into());
+        }
+        let env = home(vec![ready(ID_A), other]);
+        let mut fake = Fake::new("fake", &Log::default());
+        fake.placed = Placed::Pending;
+        let out = wait::run_waiting_on(
+            &Rc::new(Cell::new(NOW)),
+            &env,
+            &["lease", "resize", ID_A, "--size", "l"],
+            &boxed(fake),
+            &[&format!("cccccccc-cccc-4ccc-8ccc-{:012x}", 3)],
+            &[],
+        )
+        .out;
+        assert!(success(&out)["state"] == "pending");
+        let saved = env.records();
+        assert_eq!(env.talk.take().contains("clock went back"), same);
+        assert_eq!(saved[0].disks_end, !same);
+        assert_eq!(saved[2].disks_end, !same);
+    }
+}
+
+#[test]
+fn pending_keep_names_the_lease_that_can_still_keep_the_disks() {
+    for silent in [false, true] {
+        let mut waiting = record(ID_B, "pending", Some("fake"));
+        waiting.disks_end = true;
+        let env = home(vec![ready(ID_A), waiting]);
+        if silent {
+            release(&env, ID_A, &["--silent-hour"], NOW);
+        }
+        let message = release(&env, ID_B, &["--retain-data-dir", "maple-source"], NOW + 1);
+        assert!(message.contains("held no disks") && message.contains(ID_A));
+        assert!(message.contains("--retain-data-dir"));
+        assert!(message.contains(&super::super::disk_notice::local_time(NOW + 3000)));
+        assert!(env.records()[1].retain.is_empty());
+        release(&env, ID_A, &["--retain-data-dir", "maple-source"], NOW + 2);
+        let saved = env.records();
+        assert_eq!(
+            ends(&saved, &lease_key(&saved[0]), NOW + 4),
+            due(NOW + 2, &["maple-source"])
+        );
+    }
+}

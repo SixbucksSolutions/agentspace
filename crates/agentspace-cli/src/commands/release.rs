@@ -40,6 +40,7 @@ pub fn release(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErr
 pub fn release_id(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Value, LeaseError> {
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Release)?;
+    super::support::check_scope(cmd, dir, id)?;
     // Only the locked read below decides whether this lease exists and belongs
     // to the caller. A concurrent writer may still be publishing the record.
     let seen = read(dir).ok().and_then(|file| {
@@ -59,6 +60,7 @@ pub fn release_id(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Va
         .filter(|(k, _)| k == &key)
         .map(|(_, rows)| rows.as_slice());
     let mut next = file.clone();
+    let reversed = disks::protect(&mut next.leases, &key, now);
     let changed = match record.state.as_str() {
         "unsatisfiable" => false,
         "pending" | "ready" | "released" => {
@@ -72,6 +74,9 @@ pub fn release_id(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Va
             ));
         }
     };
+    if changed && reversed {
+        next.leases[index].disks_end = false;
+    }
     let allow_stop = record.state != "unsatisfiable" && may_stop(cmd, &key, &next.leases, now)?;
     // The change and its document are checked before anything changes, so a failed check changes
     // nothing: the records' own check first, as `create` and `renew` do.
@@ -115,8 +120,12 @@ pub fn release_id(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Va
     };
     if changed {
         write(dir, &next, &held).map_err(store_error)?;
+        if reversed {
+            disks::clock_notice(world);
+        }
     }
-    disks::announce(world, cmd, &next.leases, index, now, inventory, changed);
+    let saved = if changed { &next } else { &file };
+    disks::announce(world, cmd, &saved.leases, index, now, inventory, changed);
     if let Some((driver, ctx, lease)) = cleanup {
         // From v1.0-T00, for a lease stored `ready` or `released`, once the record is `released`
         // and before the driver ends its connections and deletes its alias file: the project's

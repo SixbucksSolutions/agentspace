@@ -852,6 +852,9 @@ fn create_once(
         ready,
     };
     let mut next = file;
+    let reversed = super::release_disks::protect(&mut next.leases, &key, now);
+    let mut record = record;
+    record.disks_end &= !reversed;
     next.leases.push(record);
     // The records' own check comes first, so a result they refuse is "the change is not valid"
     // (driver.md, Place a lease); then the document's, before anything is written.
@@ -862,6 +865,9 @@ fn create_once(
         return Err(undo.run("the lease's document is not valid"));
     }
     record_it(dir, &next, &held, &undo)?;
+    if reversed {
+        super::release_disks::clock_notice(world);
+    }
     // From v1.0-T00, still under the lock and once the record of a `ready` lease is written: the
     // project's stable alias for the lease's platform, whose failure fails no `create`
     // (docs/state.md, Creation, in order, and "A project's stable alias", Its writers, 1; D118).
@@ -881,7 +887,7 @@ fn create_once(
     if ready && let Some(record) = next.leases.last() {
         name_host(world, &paths, dir, record);
     }
-    Ok((doc, checked, disks_end))
+    Ok((doc, checked, disks_end && !reversed))
 }
 
 /// The check of the lease's way to reach its host that a place makes before it issues anything,

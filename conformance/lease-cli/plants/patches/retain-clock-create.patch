@@ -1,0 +1,11 @@
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -852,7 +852,7 @@
+         ready,
+     };
+     let mut next = file;
+-    let reversed = super::release_disks::protect(&mut next.leases, &key, now);
++    let reversed = false;
+     let mut record = record;
+     record.disks_end &= !reversed;
+     next.leases.push(record);

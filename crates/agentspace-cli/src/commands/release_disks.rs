@@ -107,6 +107,7 @@ pub(super) fn choose(
     disks: Option<&[DataDisk]>,
     now: i64,
 ) -> Result<bool, LeaseError> {
+    let ordinary_pending = record.expires_at.is_none() && record.continues.is_none();
     let silent = flag(cmd, SILENT_HOUR).is_some() || cmd.sub == Sub::Create;
     let expiry = record.expires_at.as_deref().and_then(parse_time);
     let expired = expiry.is_some_and(|at| at <= now);
@@ -115,7 +116,7 @@ pub(super) fn choose(
     {
         return Ok(false);
     }
-    if !expired {
+    if !expired && !ordinary_pending {
         record.retain = names(cmd, &lease_key(record), disks)?;
     }
     record.silent = silent;
@@ -148,6 +149,15 @@ pub(super) fn announce(
     }
     if disks.is_none() {
         say("AWS could not confirm the data disks. The lease was released.");
+    }
+    if record.expires_at.is_none() && record.continues.is_none() && flag(cmd, RETAIN).is_some() {
+        no_hold(say, leases, &lease_key(record), now);
+        if record.disks_end {
+            if ends(leases, &lease_key(record), now) == Ends::Live {
+                say("Another live lease holds this host. No data disks go yet.");
+            }
+            return;
+        }
     }
     if !record.disks_end {
         say("All data disks stay on this project's terms.");
@@ -194,6 +204,59 @@ pub(super) fn announce(
                 };
                 say(&format!("{action} {} ({} GiB).", d.name, d.gib));
             }
+        }
+    }
+}
+
+/// A clock step backwards can turn two overlapping holds into separate ones,
+/// discarding the earlier hold's keeps or its older terms. The decisive read
+/// and this check both happen under the lease lock. A tie still overlaps.
+pub(super) fn protect(leases: &mut [Record], key: &HostKey, now: i64) -> bool {
+    let on_host = |r: &Record| agentspace_hosts::lease_on_host(r, key);
+    let reversed = leases.iter().any(|r| {
+        on_host(r)
+            && std::iter::once(&r.created_at)
+                .chain(r.released_at.iter())
+                .any(|at| parse_time(at).is_some_and(|t| t > now))
+    });
+    if reversed {
+        for r in leases {
+            if on_host(r) && agentspace_state::is_live(r, now) {
+                r.disks_end = false;
+            }
+        }
+    }
+    reversed
+}
+
+pub(super) fn clock_notice(world: &World<'_>) {
+    let _ = world
+        .talk
+        .say("The clock went back. Data disks stay until a later lease ends.\n");
+}
+
+/// A never-ready request has no vote in the hold. Show where a choice
+/// still counts, including a lease that the keeper released for silence.
+fn no_hold(say: impl Fn(&str), leases: &[Record], key: &HostKey, now: i64) {
+    say("This lease never became ready and held no disks. Its disk choices were not recorded.");
+    for other in leases {
+        if !agentspace_hosts::lease_on_host(other, key)
+            || !other.disks_end
+            || !(other.state == "ready" || (other.state == "released" && other.silent))
+        {
+            continue;
+        }
+        if let Some(at) = other
+            .expires_at
+            .as_deref()
+            .and_then(parse_time)
+            .filter(|&at| now < at)
+        {
+            let when = super::disk_notice::local_time(at);
+            say(&format!(
+                "Lease {} holds the disks until {when}. To keep them, release that lease before then with --retain-data-dir for each disk.",
+                other.id
+            ));
         }
     }
 }
