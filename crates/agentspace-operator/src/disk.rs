@@ -170,7 +170,7 @@ fn end(parts: &Parts, host: &HostRef, dry_run: bool) -> Result<(), Failure> {
     let key = &host.key;
     let busy =
         || fail("Nothing was ended: the host's provisioning lock is busy or unreadable.".into());
-    let _lock = if dry_run {
+    let provision = if dry_run {
         agentspace_hosts::existing_run_lock_keyed(home, key).map_err(|_| busy())?
     } else {
         Some(
@@ -189,7 +189,9 @@ fn end(parts: &Parts, host: &HostRef, dry_run: bool) -> Result<(), Failure> {
     let state_dir = parts.reach.lease_state_dir(parts.ctx);
     let clock = |region: &str| disks_end::ec2_time(region, &parts.ctx.system_root);
     let target = end_target(parts, host, &state_dir, &clock);
-    let caller = if dry_run {
+    let caller = if provision.is_none() {
+        Caller::DryRunWithoutLock
+    } else if dry_run {
         Caller::DryRun
     } else {
         Caller::Command

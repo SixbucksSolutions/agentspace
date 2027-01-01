@@ -283,6 +283,19 @@ fn an_unreadable_lock_leaves_the_entire_host_alone() {
 }
 
 #[test]
+fn a_due_dry_run_needs_the_run_lock_and_never_creates_it() {
+    let rig = Rig::new(Scenario::Stopped);
+    drop(agentspace_state::lock(&rig.state()).unwrap());
+    let path = host_dir_keyed(rig.home.path(), &rig.key).join("provision.lock");
+    assert!(!path.exists());
+    let (exit, err) = rig.run(&format!("{COMMAND} -DryRun"));
+    assert_eq!(exit, 1);
+    assert!(err.starts_with("Nothing was ended: "));
+    assert!(!path.exists());
+    rig.no_calls();
+}
+
+#[test]
 fn dry_run_reports_the_discard_but_changes_no_disk_report_or_log() {
     let rig = Rig::new(Scenario::Stopped);
     drop(

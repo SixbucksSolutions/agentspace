@@ -19,6 +19,7 @@ pub enum Caller {
     BeforeRun,
     Command,
     DryRun,
+    DryRunWithoutLock,
 }
 
 /// The report is for display. Only the locked read can decide a hold.
@@ -85,7 +86,7 @@ fn read(host: &Host<'_>, caller: Caller) -> Result<LockedRows, Failure> {
     }
     // A dry run MUST NOT create a lock. A pristine installation can
     // establish that nothing is due without ever asking AWS.
-    if caller == Caller::DryRun
+    if matches!(caller, Caller::DryRun | Caller::DryRunWithoutLock)
         && !agentspace_state::is_there(&state.join("leases.lock")).map_err(|_| unreadable())?
     {
         let file = agentspace_state::read(state).map_err(|_| unreadable())?;
@@ -150,6 +151,7 @@ pub fn apply_hold(host: &Host<'_>, caller: Caller) -> Result<Outcome, Failure> {
     let mode = match caller {
         Caller::BeforeRun => Mode::BeforeRun,
         Caller::DryRun => Mode::DryRun,
+        Caller::DryRunWithoutLock => return Err(held("the provisioning lock is missing.")),
         Caller::AfterStop | Caller::Guard | Caller::Command => Mode::Real,
     };
     result.report = end(host, reason, &result.keep, mode)?;
