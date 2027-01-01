@@ -8,6 +8,7 @@ RFC 2119 keywords; the capitals are load-bearing. Process tool, not product. The
 
     uv run scripts/live/boot-away-numbers.py run --out <new folder> [--hosts arm amd win gpu]
     uv run scripts/live/boot-away-numbers.py look --out <the same folder> [--hosts ...]
+    uv run scripts/live/boot-away-numbers.py bare --out <the same folder> [--hosts ...]
     uv run scripts/live/boot-away-numbers.py clean-up --out <the same folder> [--hosts ...]
 
 - It touches only the four hosts 0754-boot-<arm|amd|win|gpu> of agentspace-tests, each found by its stack's own tags, and
@@ -19,6 +20,8 @@ RFC 2119 keywords; the capitals are load-bearing. Process tool, not product. The
 - **The plain restart is the control:** a file that changed over a return and not over a plain restart is told by name.
 - The original boot disk stays, detached, until `clean-up`. So a host that does not come back can be given it again.
 - `look` reads each host's boot disk again, after a change of machine type by the product's own programs.
+- `bare` comes last, after `look`: it takes the boot disk off for good, and reads the launch time around a start of the
+  machine without one. The host is then retired as it stands, which shows what a retire does with such a machine.
 - `clean-up` MUST run after each host is retired: it says what a retire left behind, and deletes that, and nothing else.
 - No ID of AWS's is printed. The folder holds them, and MUST NOT be committed.
 
@@ -403,6 +406,25 @@ class Host:
         self.say(f"Ssh exit {done.returncode}")
         require(done.returncode == 0)
 
+    def bare(self) -> None:
+        """The machine with no boot disk: whether its launch time moves over a start, and then its retire."""
+        if self.machine()["State"]["Name"] == "running":
+            self.stop()
+        self.detach_boot()
+        before = self.machine()["LaunchTime"]
+        try:
+            self.aws("start-instances", "--instance-ids", self.id)
+            self.say("The start was taken")
+            time.sleep(20)
+            self.wait(lambda: self.machine()["State"]["Name"], "stopped", 900)
+        except RuntimeError as refused:
+            self.say(f"The start was refused: {refused}")
+        row = self.machine()
+        moved = row["LaunchTime"] != before
+        self.say(
+            f"Launch time moved: {moved}. State {row['State']['Name']}, its reason: {without_ids(row['StateTransitionReason'])}"
+        )
+
     def clean_up(self) -> None:
         """After the retire. Only what carries this trial's mark, and only once the machine is gone."""
         reply = self.aws(
@@ -427,7 +449,7 @@ class Host:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=("run", "look", "clean-up"))
+    parser.add_argument("what", choices=("run", "look", "bare", "clean-up"))
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--hosts", nargs="+", choices=tuple(SYSTEMS), default=tuple(SYSTEMS))
     args = parser.parse_args()
@@ -436,7 +458,7 @@ def main() -> int:
     def one(arm: str) -> bool:
         host = Host(arm, args.out)
         try:
-            {"run": host.run, "look": host.look, "clean-up": host.clean_up}[args.what]()
+            {"run": host.run, "look": host.look, "bare": host.bare, "clean-up": host.clean_up}[args.what]()
         except Exception as error:  # noqa: BLE001  # One host's fault MUST NOT end the others' part.
             host.say(f"FAILED at {host.stage}: {type(error).__name__} {without_ids(str(error))[:500]}")
             return False
