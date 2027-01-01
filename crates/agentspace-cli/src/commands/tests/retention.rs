@@ -415,8 +415,7 @@ fn creation_release_and_both_sides_of_resize_use_the_locked_clock() {
             Ok(file) => file,
             // Windows holds the lock by denying other opens. On Unix the
             // open succeeds and the nonblocking lock below detects it.
-            #[cfg(windows)]
-            Err(e) if matches!(e.raw_os_error(), Some(32 | 33)) => return NOW,
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)) => return NOW,
             Err(_) => panic!("Cannot open the lease lock"),
         };
         match file.try_lock() {
