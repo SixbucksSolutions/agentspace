@@ -678,3 +678,18 @@ fn a_clock_step_before_the_original_creation_does_not_corrupt_later_holds() {
         }
     }
 }
+
+#[test]
+fn a_clock_step_cannot_lose_a_keep_to_a_sibling_already_released() {
+    let env = home(vec![ready(ID_A)]);
+    terms(&env, true);
+    let key = lease_key(&env.records()[0]);
+    let out = run(&env, &create(&[]), NOW, Fake::new("fake", &Log::default()));
+    assert!(success(&out)["state"] == "ready");
+    env.talk.take();
+    release(&env, ID_B, &[], NOW + 1);
+    release(&env, ID_A, &["--retain-data-dir", "maple-source"], NOW - 2);
+    let saved = env.records();
+    assert!(saved[0].retain == ["maple-source"]);
+    assert_eq!(ends(&saved, &key, NOW + 3), Ends::Never);
+}

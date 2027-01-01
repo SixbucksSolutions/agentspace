@@ -215,15 +215,17 @@ pub(super) fn announce(
 /// and this check both happen under the lease lock. A tie still overlaps.
 pub(super) fn protect(leases: &mut [Record], key: &HostKey, now: i64) -> bool {
     let on_host = |r: &Record| agentspace_hosts::lease_on_host(r, key);
-    let reversed = leases.iter().any(|r| {
-        on_host(r)
-            && std::iter::once(&r.created_at)
-                .chain(r.released_at.iter())
-                .any(|at| parse_time(at).is_some_and(|t| t > now))
-    });
+    let future = |r: &Record| {
+        std::iter::once(&r.created_at)
+            .chain(r.released_at.iter())
+            .any(|at| parse_time(at).is_some_and(|t| t > now))
+    };
+    let reversed = leases.iter().any(|r| on_host(r) && future(r));
     if reversed {
+        // A sibling already released may appear to start a separate,
+        // later hold once the clock catches up. Protect that hold too.
         for r in leases {
-            if on_host(r) && agentspace_state::is_live(r, now) {
+            if on_host(r) && (agentspace_state::is_live(r, now) || future(r)) {
                 r.disks_end = false;
             }
         }

@@ -7,5 +7,5 @@
 -    let reversed = super::release_disks::protect(&mut next.leases, &key, now);
 +    let reversed = false;
      let mut record = record;
-     record.disks_end &= !reversed;
-     next.leases.push(record);
+     let disks_end = disks_end && !reversed;
+     record.disks_end = disks_end;

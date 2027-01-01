@@ -854,7 +854,8 @@ fn create_once(
     let mut next = file;
     let reversed = super::release_disks::protect(&mut next.leases, &key, now);
     let mut record = record;
-    record.disks_end &= !reversed;
+    let disks_end = disks_end && !reversed;
+    record.disks_end = disks_end;
     next.leases.push(record);
     // The records' own check comes first, so a result they refuse is "the change is not valid"
     // (driver.md, Place a lease); then the document's, before anything is written.
@@ -887,7 +888,7 @@ fn create_once(
     if ready && let Some(record) = next.leases.last() {
         name_host(world, &paths, dir, record);
     }
-    Ok((doc, checked, disks_end && !reversed))
+    Ok((doc, checked, disks_end))
 }
 
 /// The check of the lease's way to reach its host that a place makes before it issues anything,
