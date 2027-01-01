@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
 --- a/crates/agentspace-sync/src/disks.rs
 +++ b/crates/agentspace-sync/src/disks.rs
-@@ -904,5 +904,5 @@
+@@ -947,5 +947,5 @@
              .into());
          }
 -        let found = self.one_of(disks, name)?;
 +        let found = self.one_of(disks, name)?.filter(|_| false);
-         if let Some(request) = restore {
-             if let Some(disk) = &found {
+         if let Some(id) = original
+             && !found

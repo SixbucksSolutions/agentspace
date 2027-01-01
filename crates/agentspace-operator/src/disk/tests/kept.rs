@@ -150,7 +150,7 @@ impl Aws for Saved<'_> {
                 "InstanceId":INSTANCE,"State":{"Name":*self.world.ec2.instance_state.borrow()},
                 "LaunchTime":"2026-09-01T01:02:00Z", "RootDeviceName":"root",
                 "Placement":{"AvailabilityZone":ZONE},
-                "BlockDeviceMappings":[{"DeviceName":"root","Ebs":{"VolumeId":"vol-a123b456"}}]
+                "BlockDeviceMappings":[{"DeviceName":"root","Ebs":{"VolumeId":format!("vol-{:08x}", 91)}}]
             }]}]}));
         }
         if call.operation == "describe-snapshots" {
