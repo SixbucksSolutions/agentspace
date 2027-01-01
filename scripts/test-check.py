@@ -47,6 +47,12 @@ OLD_SHELL = "power" + "shell"
 PS51_CHECK = OLD_SHELL + " 5.1"
 PS51_LIST = "scripts/windows-powershell-5.1.txt"
 
+NVME_GUIDE = "docs/using-agentspace.md"
+NVME_NOTE = (
+    "From the v1.25 install, `--ephemeral-local-nvme` replaces `--fast-scratch`. "
+    "Earlier installs accept only the old spelling, which also works throughout v1.25."
+)
+
 TEMPLATE = """AWSTemplateFormatVersion: "2010-09-09"
 Resources:
   Topic:
@@ -153,6 +159,13 @@ PLANTS = {
     "markdown lint": [
         ({"a.md": "# One\n\n1. One\n2. Two\n"}, "a.md", "# One\n\n1. One\n3. Two\n", "MD029"),
         ({"a.md": "# One\n\n[Two](a.md)\n"}, "a.md", "# One\n\n[Two](b.md)\n", "MD057"),
+    ],
+    "nvme option": [
+        ({NVME_GUIDE: NVME_NOTE}, NVME_GUIDE, NVME_NOTE + "\n" + NVME_NOTE, f"{NVME_GUIDE}:2: Use"),
+        ({NVME_GUIDE: NVME_NOTE}, NVME_GUIDE, NVME_NOTE + " Run --fast-scratch.", f"{NVME_GUIDE}:1: Use"),
+        ({NVME_GUIDE: NVME_NOTE}, NVME_GUIDE, "A guide.\n", f"{NVME_GUIDE}: Missing"),
+        ({NVME_GUIDE: NVME_NOTE}, NVME_GUIDE, f"<!--\n{NVME_NOTE}\n-->", f"{NVME_GUIDE}: Missing"),
+        ({NVME_GUIDE: NVME_NOTE}, "README.md", NVME_NOTE, "README.md:1: Use"),
     ],
     "markdown shown": [
         (
@@ -395,6 +408,46 @@ class Base(unittest.TestCase):
 
 class PlantTests(Base):
     """Each entry finds its mistake, and nothing where there is none. The tests are added below, one for each entry."""
+
+    def test_nvme_pages_and_help(self) -> None:
+        """The disk name and history stay. Check the pages, embedded help and both hosts' commands."""
+        write(
+            self.root,
+            {
+                NVME_GUIDE: f"{NVME_NOTE}\r\n\r\nUse /data/fast-scratch with --ephemeral-local-nvme.",
+                "docs/runs/then.md": "--fast-scratch",
+                "docs/decisions.md": "--fast-scratch",
+                "docs/handoff-v1.25.md": "--fast-scratch",
+            },
+        )
+        self.says(self.check("nvme option"), 0)
+        names = (
+            "docs/lease-api.md",
+            "docs/on-a-windows-host.md",
+            "docs/codex-on-a-host.md",
+            "crates/agentspace-cli/src/help.rs",
+            "box/system/agentspace",
+            "box/system/agentspace-touch",
+            "box/windows/agentspace.ps1",
+            "box/windows/agentspace-touch.ps1",
+        )
+        write(self.root, dict.fromkeys(names, "Examples\n  agentspace lease create --fast-scratch"))
+        write(self.root, {NVME_GUIDE: NVME_NOTE + "\nUse --FAST-SCRATCH"})
+        self.says(self.check("nvme option"), 1, *(f"{name}:2: Use" for name in (*names, NVME_GUIDE)))
+
+    def test_nvme_loosened(self) -> None:
+        """The same assertion fails in a copy that skips the CLI's help."""
+        help_file = "crates/agentspace-cli/src/help.rs"
+        write(self.root, {NVME_GUIDE: NVME_NOTE, help_file: "  --fast-scratch"})
+        expect = (1, f"{help_file}:1: Use")
+        self.says(self.check("nvme option"), *expect)
+        loose = self.changed(
+            f"check.CHECKS = (Check('nvme option', 'every', check.nvme_option, {{{help_file!r}: 'Skipped'}}),)",
+            "nvme option",
+        )
+        self.says(loose, 0)
+        with self.assertRaises(AssertionError):
+            self.says(loose, *expect)
 
     def test_ps51_languages(self) -> None:
         """Each form is caught in each language, including embedded code, a CMD file and a file with no suffix."""

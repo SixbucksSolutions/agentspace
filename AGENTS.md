@@ -1031,7 +1031,15 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
 **Terry, 2026-12-31: "you may get stopped after every release. if you have built artifacts you want to keep, those will need to go in a project-specific S3 bucket or EBS volume that gets marked to keep".** It holds for agentspace's own host.
 - **Work MUST be left so that a stop after any release loses nothing.** What a later session needs MUST be in git, on the board, or on a kept EBS volume or in an S3 bucket of the project's own, before the release's last message to Terry.
 - **What can be built again SHOULD NOT be kept.** `/data/fast-scratch` is empty after each stop (D257), so nothing that is to be kept MAY be there alone.
-- **How it stands:** `/data/d` is an EBS volume, and stays through a stop with nothing to mark. From #0614 (v1.25) on, a release deletes each data volume that it does not mark to survive, and an expiry deletes them all. The mark is an option of the release, once for each volume: `lease release --retain-data-dir <name>` in the last sketch, not built. So from then on the release of agentspace's own lease MUST name `/data/d`'s volume. agentspace has no S3 bucket for a project yet; #0643 weighs one.
+- **Agentspace's own project MUST stay on the old terms until its Linux disk has a name** (D265 H19, H20).
+  The disk at `/data/d` survives release and expiry on those terms. Its rename to `agentspace-git-repo`
+  waits for a quiet time and Terry's word (D219 N7). The keeper MUST verify the name and update every release
+  command after the v1.25 install, before switching terms.
+- **Under the [new terms](docs/lease-api.md#when-data-disks-end), every release MUST name each disk to keep.**
+  After that rename, the release of this host MUST include `--retain-data-dir agentspace-git-repo`.
+  A plain last release or expiry can permanently delete the checkout. An hour without proof leaves the disks
+  only until expiry. A holder waiting for an answer MUST renew before expiry while still ready or explicitly
+  release with the names to keep. A touch does not extend the deadline.
 
 ## Sizing a host before it runs agents
 

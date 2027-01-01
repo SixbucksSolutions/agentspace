@@ -3,9 +3,14 @@
 RFC 2119 keywords. The capitals are load-bearing.
 
 Agentspace runs coding agents on EC2, off the laptop. Each lease names a project and one host.
-A new name starts a new host. A later lease for that name reuses its disks. The last release on
-a host asks it to stop at once, and an hour without proof of life also stops it
+A new name starts a new host. A later lease for that name reuses the boot disk and any kept data
+disks. The last release requests a stop at once. An hour without proof of life also stops the host
 ([A host's life](#a-hosts-life)).
+
+**A plain last release can permanently delete every data disk, including the checkout.**
+Under the [v1.25 disk terms](docs/lease-api.md#when-data-disks-end), the project MUST name each disk
+to keep on every release with `--retain-data-dir <name>`. Letting a lone lease expire loses all its
+data disks, even while waiting for an answer. There is no undo.
 
 **Before asking for a machine, changing one, copying or deleting disk contents or giving a machine back,
 a project's session MUST run `agentspace guide` and read it whole.** The [guide](docs/using-agentspace.md)
@@ -59,7 +64,7 @@ Sessions MUST NOT run `agentspace-operator` or `aws`, or read agentspace's state
 The guide lists [what still needs agentspace's keeper](docs/using-agentspace.md#what-a-project-asks-of-agentspaces-keeper).
 
 For a host from before v1.23, the name is `architect` on `linux/arm64`, `architect-amd64` on `linux/amd64`
-or `gpu-desktop` on `windows/amd64`. Its disks and sign-ins stay in place. **A mistyped name asks for
+or `gpu-desktop` on `windows/amd64`. The name change preserves disks and sign-ins. **A mistyped name asks for
 a new, empty host.** The [naming rules](docs/lease-api.md#host) say which names the CLI accepts.
 
 A project can run a build beside its architect. With the project's own name in place of `<project>`,
@@ -72,8 +77,9 @@ ssh <project>-architect.<project>.project.agentspace
 ssh <project>-nightly-build.<project>.project.agentspace
 ```
 
-Each host has its own disks, board connection and proof of life. `agentspace lease release <id>` on
-the last build lease leaves the architect running. To give a host back for good, the project MUST
+Each host has its own disks, board connection and proof of life. Releasing the last build lease
+leaves the architect running. The project MUST check [which disks to keep](#keeping-a-data-disk)
+on the build host first. To give a host back for good, the project MUST
 [ask for retirement](docs/using-agentspace.md#what-a-project-asks-of-agentspaces-keeper).
 
 The stable name `<project>-<hostname>.<project>.project.agentspace` reaches the `ready` lease on that
@@ -188,6 +194,30 @@ then each runs by its full path, `%USERPROFILE%\.agentspace\bin\agentspace-opera
   checks are the conformance suite ([docs/conformance.md](docs/conformance.md)). **The prototype's
   scripts for these, `scripts\lease-credential.ps1` and `scripts\lease-alias.ps1`, were removed by
   E0.06-T06-S01 (2026-11-20)**, with the rest of the prototype.
+
+### Keeping a data disk
+
+From the v1.25 install, `agentspace project show <project>` on the laptop or `agentspace project show`
+on a host reports `end_with_lease` for **new leases**. New projects start with `true`. Existing
+projects keep `false` until their keeper confirms the change. On those terms every disk stays until
+explicit removal. A change leaves existing leases alone.
+
+For example, on a host with `project-source` and `build-cache`, the following laptop command keeps
+the checkout and lets the cache go under the new terms, assuming a single ready lease.
+
+```bat
+agentspace lease release <id> --retain-data-dir project-source
+```
+
+The caller MUST use the actual disk name or Windows letter, repeating the flag for each disk to keep.
+Under the new terms, agentspace puts a kept disk away as a snapshot while the host is off. It returns
+on the next lease. The snapshot serves only to store the disk. The project MUST back up irreplaceable work itself.
+[A hold](docs/lease-api.md#when-data-disks-end) covers overlapping leases and resizes.
+
+An hour without proof of life leaves the disks until `expires_at`. Before then the project MAY
+release the idle lease explicitly with the names to keep or take a new lease on that host.
+A touch cannot extend this deadline. A holder that needs more time MUST renew while the lease
+is still ready. The [guide](docs/using-agentspace.md#the-contract) covers the rules on both systems.
 
 ### The lease CLI
 
@@ -435,11 +465,13 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    run without them when another connection already has them. An interactive `ssh <alias>` that
    holds them needs no holder. On the box, `localswim board list` checks the board; the wrapper
    refuses with a stop-and-report message when it is unreachable.
-5. **Release the lease** when the work is done. Any folder MAY run it, since the lease's state is
-   in `%USERPROFILE%\.agentspace` and release needs no ProxyCommand:
+5. **The project SHOULD release the lease when work ends.** From v1.25, it MUST first
+   [check which disks to keep](#keeping-a-data-disk). With a checkout on a data disk, the laptop
+   command below takes the disk's name. The caller MAY omit the option only when it needs no
+   data disk kept.
 
    ```bat
-   agentspace lease release <id>
+   agentspace lease release <id> --retain-data-dir <name>
    ```
 
    It deletes the alias file and the lease's key folder and leaves the `Include` line. It does
@@ -456,7 +488,7 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    it within 25 minutes of the release if that stop was not made
    ([A host's life](#a-hosts-life)). A desktop SSH environment whose host is the
    lease's own alias SHOULD then be removed, since that alias no longer exists; one whose host is
-   the host's stable alias SHOULD be kept (step 3). The project's checkout stays on the box.
+   the host's stable alias SHOULD be kept (step 3). A checkout on a deleted disk is gone.
 
    **Once v0.11 is installed, the ProxyCommand refuses the alias of a lease that is released, expired, unsatisfiable or pending**, with exit 1 and no connection, so a client that kept the alias's ProxyCommand line after the release, as the desktop app does, cannot connect through it again (#0229; [operator.md, A lease that is not ready (#0229)](docs/operator.md#a-lease-that-is-not-ready-0229)).
 
@@ -1015,7 +1047,8 @@ uses `-Host <project>.<hostname>` with the matching platform. Its log folder is
    agentspace's host keys are in `%USERPROFILE%\.agentspace\known_hosts`, written only by ssh,
    but for `agentspace-operator retire`'s removal of a retired host's lines (D104).
 8. **Release the lease** once the check, any sign-in and the clone are done, with step 1's `id`.
-   Step 4's connection is the operator's, which the release does not end; close it first:
+   The operator MUST close step 4's connection first. This example uses only the boot disk.
+   With data disks, the operator MUST [name those to keep](#keeping-a-data-disk) on release.
 
    ```bat
    agentspace lease release <id>
@@ -1156,8 +1189,9 @@ Linux procedure:
 7. **The host's laptop files are agentspace's and MUST NOT be edited by hand**, as the Linux
    procedure's step 7 says, with the alias `agentspace-host.<project>.windows-amd64.windows-build` and its key
    in agentspace's own `known_hosts` under that name (D47).
-8. **Release the lease** once the sign-ins and the clone are done, with step 1's `id`. Step 4's
-   connection is the operator's, which the release does not end; close it first:
+8. **Release the lease** once the sign-ins and the clone are done, with step 1's `id`. The operator
+   MUST close step 4's connection first. This example uses only the boot disk. With data disks,
+   the operator MUST [name those to keep](#keeping-a-data-disk) by letter on release.
 
    ```bat
    agentspace lease release <id>
@@ -1318,6 +1352,12 @@ RFC 2119 keywords; the capitals are load-bearing.
 **An install is a copy of one build's files into one folder, `%USERPROFILE%\.agentspace\bin`**
 (D37; [operator.md, The install folder](docs/operator.md#the-install-folder)). A person or an agent acting
 at that person's request copies the files.
+
+**Once a lease or project record has any v1.25 disk member, no build before v1.25 MAY be
+installed** (D265 H21). After installation the keeper MUST wait for each existing project's keeper
+to confirm that every release command names the disks to keep before enabling the new terms
+with `agentspace project disks <project> --end-with-lease on --confirm <project>`.
+The install by itself changes no existing project's terms.
 
 **The v1.23 install MUST wait until no lease is pending.** The keeper MUST restart the keeper program,
 sync agentspace's host and renew each live lease once so the new connection name appears in its alias file
