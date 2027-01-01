@@ -122,7 +122,10 @@ class StandIn:
             return {"state": "expired" if self.code.stamp(row["expires_at"]) <= self.clock else row["state"]}
 
         return types.SimpleNamespace(
-            identity=doc["id"], call=call, ssh=lambda *args, **kwargs: "Failed" if self.fault == "expire" else "Booted"
+            identity=doc["id"],
+            alias="fixture",
+            call=call,
+            ssh=lambda *args, **kwargs: "Failed" if self.fault == "expire" else "Booted",
         )
 
     def tags(self, **extra):
@@ -225,6 +228,7 @@ class StandIn:
                 row["retain"] = [words[-1]]
                 row.pop("silent", None)
             if "--silent-hour" in words:
+                self.seen.append("released silently")
                 row["silent"] = True
             row["state"] = "released"
         else:
@@ -232,7 +236,22 @@ class StandIn:
         (self.t.state / "leases.json").write_text(json.dumps({"leases": list(self.leases.values())}), encoding="utf-8")
         return 0, json.dumps(row), ""
 
-    def run(self, argv, *, env, cwd, seconds):
+    def run(self, argv, *, env, cwd, seconds, given=b""):
+        if argv[0] == self.code.new.fleet.SSH:
+            linux = self.t.platform == ARM
+            command = self.code.new.BASH if linux else self.code.new.fleet.BOOTSTRAP
+            action = b"sudo -n shutdown -h now" if linux else b"Stop-Computer -Force"
+            if (
+                cwd != self.home
+                or argv[-3:] != ["--", "fixture", command]
+                or not given.endswith(action + b"\n#fleet-end")
+                or b"VerifyGuest" not in given
+                or b"Stopping" not in given
+                or next(iter(self.leases.values()))["state"] != "ready"
+            ):
+                raise AssertionError("Unverified guest or wrong shutdown")
+            self.seen.append("guest stop")
+            return 255, "" if self.fault == "no-marker" else "Stopping", ""
         program, *words = argv
         if cwd != self.home or program.parent != self.home:
             raise AssertionError("Wrong private home")
@@ -331,7 +350,7 @@ class StandIn:
         code.probe = self.probe
         code.new.say = self.lines.append
         code.new.run = self.run
-        code.pair.guest_guard = lambda lease: ""
+        code.pair.guest_guard = lambda lease: "VerifyGuest\n"
         host = f"0614-{code.SYSTEMS[system]}-{part}"
 
         def init(t, *args):
@@ -360,11 +379,84 @@ class Checks(unittest.TestCase):
                         self.assertEqual(t.rehearse(platform, part), not bad or plant, t.lines)
                         if not bad and part in ("retain", "expire", "silent", "late-keep"):
                             self.assertIn("guard", t.seen)
+                        if not bad and part in ("silent", "late-keep", "takeover"):
+                            if part == "takeover":
+                                self.assertNotIn("guest stop", t.seen)
+                                self.assertLess(t.seen.index("released silently"), t.seen.index("stopped"))
+                            else:
+                                self.assertLess(t.seen.index("guest stop"), t.seen.index("stopped"))
+                                self.assertLess(t.seen.index("stopped"), t.seen.index("released silently"))
+                        if not bad and part in ("expire", "silent"):
+                            first = next(iter(t.leases.values()))
+                            ttl = t.code.stamp(first["expires_at"]) - t.code.stamp(first["created_at"])
+                            self.assertEqual(ttl, 300 if part == "expire" else 420)
+                            self.assertGreaterEqual(t.time(), t.code.stamp(first["expires_at"]))
                         if not bad and part == "cuts":
                             self.assertEqual(t.cuts, ["create-snapshot", "detach-volume", "delete-volume"])
                             self.assertIn("read-36", t.seen)
                         if not bad and part == "doubts":
                             self.assertEqual(t.seen[-3:], ["truncated", "missing", "outage"])
+
+    def test_lock_retries_are_bounded_and_exact(self):
+        code = program()
+        with tempfile.TemporaryDirectory() as root:
+            fake = StandIn(Path(root), code, "")
+            self.assertTrue(fake.rehearse(ARM, "unready"))
+            busy = (1, "", code.BUSY + "\r\n")
+            ok = (0, "", "")
+            with patch.object(fake.t, "operation", side_effect=[busy, busy, ok]) as call:
+                fake.t.end()
+                self.assertEqual(call.call_count, 3)
+            for response in (
+                (1, "", code.BUSY + "\nExtra"),
+                (1, "", "Nothing was ended: The host's machine is not stopped."),
+                (2, "", code.BUSY),
+                (1, code.BUSY, ""),
+                (1, "", code.BUSY + " "),
+            ):
+                with patch.object(fake.t, "operation", return_value=response) as call, self.assertRaises(code.Failed):
+                    try:
+                        fake.t.end()
+                    finally:
+                        self.assertEqual(call.call_count, 1)
+            start = fake.time()
+            with (
+                patch.object(fake.t, "operation", return_value=busy),
+                self.assertRaisesRegex(code.Failed, "lock is busy"),
+            ):
+                fake.t.end()
+            self.assertTrue(176 <= fake.time() - start <= 180)
+
+    def test_failure_details_do_not_relay_private_text(self):
+        code = program()
+        secret = "Private text"
+        self.assertEqual(code.detail(code.BUSY), code.BUSY)
+        self.assertEqual(code.detail('{"code":"invalid_value","message":"Private text"}'), "Error code invalid_value")
+        for line in (secret, "Nothing was ended: " + secret, '{"code":"Private text"}', '{"code":[]}', "{"):
+            self.assertNotIn(secret, code.detail(line))
+        self.assertIn("guard", code.detail("agentspace: 1 of 1 hosts failed."))
+        with tempfile.TemporaryDirectory() as root:
+            fake = StandIn(Path(root), code, "")
+            self.assertTrue(fake.rehearse(ARM, "unready"))
+            with (
+                patch.object(code.new, "run", return_value=(1, "", code.BUSY)),
+                self.assertRaisesRegex(code.Failed, "Guard failed.*lock is busy"),
+            ):
+                fake.t.tick()
+            response = (2, "", '{"code":"usage","message":"Private text"}')
+            with (
+                patch.object(fake.t, "words", return_value=response),
+                self.assertRaisesRegex(code.Failed, "Release lease failed.*Error code usage"),
+            ):
+                fake.t.release(next(iter(fake.leases)))
+
+    def test_broken_ssh_is_not_a_guest_shutdown(self):
+        for platform in (ARM, WIN):
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as root:
+                t = StandIn(Path(root), program(), "no-marker")
+                self.assertFalse(t.rehearse(platform, "silent"))
+                self.assertIn("guest stop", t.seen)
+                self.assertNotIn("released silently", t.seen)
 
     def test_preserves_every_doubt(self):
         for fault in ("truncated", "outage"):
@@ -450,15 +542,21 @@ class Checks(unittest.TestCase):
                     )
                     calls.append(target)
                     if len(calls) == 2:
-                        return 0, f"{target} {WIN} D 32: stays\nNothing would be deleted.", ""
-                    return 0, reply, ""
+                        return 0, "", f"{target} {WIN} D 32: stays\nNothing would be deleted."
+                    return reply
 
                 code.new.run = run
+                safe = "Nothing would be deleted."
                 for reply, ok in [  # noqa: B007  # The stand-in reads this reply on each call.
-                    ("Nothing would be deleted.", True),
-                    ("1 disks would be deleted.", bool(plant)),
-                    ("Private text\nNothing would be deleted.", False),
-                    ("", False),
+                    ((0, safe, ""), True),
+                    ((0, "", safe), True),
+                    ((0, f"{PROJECT} {ARM} source-files 32: stays", safe), True),
+                    ((0, "", "1 disks would be deleted."), bool(plant)),
+                    ((0, "Private text", safe), False),
+                    ((0, safe, "Private text"), False),
+                    ((0, "", "Private text\n" + safe), False),
+                    ((0, "", ""), False),
+                    ((1, "", safe), False),
                 ]:
                     calls.clear()
                     self.assertEqual(code.one("Real", lambda: code.real(home)), ok, lines)
