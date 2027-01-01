@@ -244,6 +244,7 @@ def read_fleet(path: pathlib.Path) -> dict[str, Any]:
                     (TEST_PROJECT, f"{card}-win-{number}-tests"),
                 )
                 or host["state"] not in STATES
+                or not isinstance(host.get("nvme", False), bool)
             ):
                 raise ValueError
             if host["made"] is not None and datetime.datetime.fromisoformat(host["made"]).tzinfo is None:
@@ -316,7 +317,7 @@ class Fleet:
                     raise
                 time.sleep(0.1)
 
-    def change(self, number: str, **what: str | None) -> None:
+    def change(self, number: str, **what: str | bool | None) -> None:
         with self.lock, open(self.path.with_name(self.path.name + ".lock"), "a+b") as other:
             if sys.platform == "win32":
                 import msvcrt
@@ -446,8 +447,10 @@ def check_test_project(cli: str) -> None:
         raise Refused("Cannot confirm that agentspace-tests has no GitHub token. No test host was requested")
 
 
-def leases(target: Target) -> list[dict[str, Any]]:
-    document = agentspace("Lease list", "lease", "list", "--project", target.project)
+def leases(target: Target, *, for_release: bool = False) -> list[dict[str, Any]]:
+    # From v1.25 the plain list omits expired and unsatisfiable leases. Both still have to be released.
+    states = ["--state", "ready,pending,expired,unsatisfiable"] if for_release else []
+    document = agentspace("Lease list", "lease", "list", "--project", target.project, *states)
     found: Any = document.get("leases") if is_object(document) else None
     if not is_list(found) or any(not is_object(x) or not x.get("id") or not x.get("state") for x in found):
         raise Trouble("Lease list: The answer has no leases in it")
@@ -475,7 +478,7 @@ def whose(help_text: str, card: str, host: str) -> list[str]:
     return ["--label", card] if re.search(r"^ *--label <", help_text, re.M) else []
 
 
-def leased(target: Target, help_text: str, ttl: str) -> None:
+def leased(target: Target, help_text: str, ttl: str, *, nvme: bool = False) -> None:
     """A ready lease of this host only: one that is there, on its way, or new."""
     until = time.monotonic() + READY_SECONDS
     said = target.host_args(help_text)
@@ -485,6 +488,13 @@ def leased(target: Target, help_text: str, ttl: str) -> None:
         stem = target.hostname.removesuffix("-tests") or target.project[1:]
         card, rest = stem.split("-", 1)
         said += whose(help_text, card, rest)
+        if nvme:
+            for option in ("--ephemeral-local-nvme", "--fast-scratch"):
+                if re.search(rf"^ *{option}(?:\s|$)", help_text, re.M):
+                    said.append(option)
+                    break
+            else:
+                raise Refused("This CLI has no option for a local NVMe disk")
         if "--for" not in said:
             say(f"{clock()} {rest.removeprefix('win-')}: {NOT_WHOLE}")
         lease = agentspace(
@@ -512,6 +522,8 @@ def leased(target: Target, help_text: str, ttl: str) -> None:
             raise Trouble("Its lease was not ready within 30 minutes")
         time.sleep(PAUSE)
         lease = agentspace("Lease get", "lease", "get", lease["id"])
+    if lease.get("state") == "ready" and nvme and lease.get("fast_scratch") is not True:
+        raise Trouble("The ready lease does not have the requested NVMe disk")
     if lease.get("state") != "ready":
         given: list[Any] = lease.get("reasons") or []
         reasons = "; ".join(str(r.get("message", r)) if is_object(r) else str(r) for r in given)
@@ -539,7 +551,12 @@ def wake(fleet: Fleet, number: str, ttl: str = "8h") -> str:
     target = fleet.target(number)
     if target.hostname:
         check_test_project(AGENTSPACE)
-    leased(target, helped(*run([AGENTSPACE, "lease", "create", "--help"])), ttl)
+    leased(
+        target,
+        helped(*run([AGENTSPACE, "lease", "create", "--help"])),
+        ttl,
+        nvme=fleet.hosts()[number].get("nvme", False),
+    )
     if target.hostname:
         check_test_project(AGENTSPACE)
     answers(target.alias)
@@ -547,7 +564,7 @@ def wake(fleet: Fleet, number: str, ttl: str = "8h") -> str:
 
 
 def release(target: Target) -> str:
-    for lease in leases(target):
+    for lease in leases(target, for_release=True):
         if lease["state"] != "released":
             agentspace("Lease release", "lease", "release", lease["id"], seconds=300)
     return "Its leases are released, so it stops"
@@ -569,9 +586,11 @@ def set_up(fleet: Fleet, number: str, target: Target, *, wait: bool = False) -> 
     return "Set up"
 
 
-def make(fleet: Fleet, number: str, ttl: str, awake: bool) -> str:
+def make(fleet: Fleet, number: str, ttl: str, awake: bool, *, nvme: bool = False) -> str:
     host = fleet.hosts().get(number)
     if host and host["state"] == "set up":
+        if nvme and not host.get("nvme"):
+            raise Refused("This host is already set up without NVMe. Use adopt to record a change made by hand")
         return "It is set up already, and was left alone"
     help_text = helped(*run([AGENTSPACE, "lease", "create", "--help"]))
     if not host or host["state"] == "retired":
@@ -596,7 +615,9 @@ def make(fleet: Fleet, number: str, ttl: str, awake: bool) -> str:
             )
         if not host["made"]:  # It costs from here on, whatever becomes of it.
             fleet.change(number, made=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
-    leased(target, help_text, ttl)
+    if nvme:
+        fleet.change(number, nvme=True)
+    leased(target, help_text, ttl, nvme=nvme or host.get("nvme", False))
     fleet.change(number, state="made")
     say(f"{clock()} {number}: Made")
     try:
@@ -845,6 +866,8 @@ def main() -> int:
             c.add_argument("--card", required=True, help="the fleet's card, four digits")
         if hosts:
             c.add_argument("--hosts", required=True, help="such as 11-14,20")
+        if card:
+            c.add_argument("--nvme-hosts", help="numbers from --hosts that get local NVMe on every lease")
         return c
 
     c = command("make", "Makes hosts, sets them up and puts them to sleep", card=True)
@@ -876,6 +899,9 @@ def main() -> int:
             raise Refused("--wave is 1 or more")
         adding = a.command in ("make", "adopt")
         numbers = numbers_of(a.hosts) if "hosts" in a else []  # Read before a new fleet file is written.
+        nvme = numbers_of(a.nvme_hosts) if adding and a.nvme_hosts else []
+        if set(nvme) - set(numbers):
+            raise Refused("--nvme-hosts must be a subset of --hosts")
         fleet = Fleet(a.fleet, new_card=a.card if adding else None)
         if a.command == "status":
             return status(fleet)
@@ -891,11 +917,19 @@ def main() -> int:
             for number in numbers:
                 if number not in there or there[number]["state"] == "retired":
                     fleet.add(number, adopt_help)
+                if number in nvme:
+                    fleet.change(number, nvme=True)
                 fleet.change(number, state="set up")
             say(f"Named {len(numbers)} hosts as set up")
             return 0
         if a.command == "make":
-            return every(fleet, numbers, lambda n: make(fleet, n, a.ttl, a.awake), at_once=a.wave, gap=min(5, PAUSE))
+            return every(
+                fleet,
+                numbers,
+                lambda n: make(fleet, n, a.ttl, a.awake, nvme=n in nvme),
+                at_once=a.wave,
+                gap=min(5, PAUSE),
+            )
         if a.command == "retire":
             if a.confirm != fleet.card:
                 raise Refused(f"--confirm is not this fleet's card, {fleet.card}, and nothing was retired")

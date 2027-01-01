@@ -398,7 +398,7 @@ def piece_command(
             "--tree",
             str(tree),
             "--target",
-            str(root / f"target-{tree.name}"),
+            str(build_target(root, tree.name)),
             "--out",
             str(root / "out" / f"{name}.programs"),
             "--most",
@@ -476,6 +476,7 @@ def result_of(
         except OSError, ValueError, KeyError:
             result["programs"] = []
     if entry.get("kind") == "tree":
+        result["build_disk"] = next((x.removeprefix("Build disk: ") for x in text if x.startswith("Build disk: ")), "")
         result["cleared"] = [x for x in text if x.startswith("Cleared ")]
     if entry.get("kind") == "tree" and code == 0:
         try:
@@ -610,6 +611,18 @@ def take(root: pathlib.Path, live: dict[str, Piece]) -> None:
 # ---- tree -------------------------------------------------------------------------------------------------------------
 
 
+def build_target(root: pathlib.Path, name: str) -> pathlib.Path:
+    """Only Cargo output goes on the test host's ephemeral volume. The queue and evidence stay on C:."""
+    if sys.platform == "win32" and pathlib.Path("S:/").is_dir():
+        label = ctypes.create_unicode_buffer(256)
+        if not ctypes.windll.kernel32.GetVolumeInformationW("S:\\", label, len(label), None, None, None, None, 0):
+            raise Refused("The label of S: could not be checked")
+        if label.value != "fast-scratch":
+            raise Refused("S: is not the test host's fast scratch disk")
+        return pathlib.Path("S:/t") / f"target-{name}"
+    return root / f"target-{name}"
+
+
 def make_room(root: pathlib.Path, name: str) -> None:
     """Clears old build folders until C: has room for the tree of that name. The tree itself stays, and builds again."""
 
@@ -684,7 +697,8 @@ def tree(root: pathlib.Path, a: argparse.Namespace) -> int:
     )  # Two runs MAY ask for one commit at once. The second finds it built.
     if not lock:
         raise Refused("Another piece builds that tree and did not end")
-    target = root / f"target-{a.name}"
+    target = build_target(root, a.name)
+    print(f"Build disk: {target.drive or 'local'}", flush=True)
     touched(target)
     make_room(root, a.name)
     if a.powershell:

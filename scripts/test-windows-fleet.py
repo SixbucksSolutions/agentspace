@@ -376,6 +376,8 @@ def lease(number, project, state, row=None):
                 "created_at": "2026-01-01T00:00:00Z", "label": "windows-tests"}
     if row and row.get("host"):
         document.update(host=row["host"], platform=row["platform"])
+    if row and row.get("nvme"):
+        document.update(fast_scratch=True)
     if state == "ready":
         document.update(expires_at="2099-01-01T00:00:00Z",
                         ssh={"host_alias": "agentspace-%s-%08x" % (project, number), "user": "agent"})
@@ -408,6 +410,8 @@ if ARGS == ["lease", "create", "--help"]:
         print("agentspace: made to fail by the test", file=sys.stderr)
         sys.exit(1)
     sys.stdout.write(HELP[kind])
+    if settings.get("nvme"):
+        print("  " + settings["nvme"] + "  Local NVMe")
     sys.exit(0)
 if ARGS[:2] == ["project", "create"]:
     name = ARGS[2]
@@ -443,7 +447,8 @@ if ARGS[:2] == ["lease", "create"]:
         number = len(leases) + 1
         state = "pending" if settings.get("pending_gets") else "ready"
         leases.append({"number": number, "project": project, "state": state, "gets": 0,
-                       "host": value("--host"), "platform": value("--platform")})
+                       "host": value("--host"), "platform": value("--platform"),
+                       "nvme": "--ephemeral-local-nvme" in ARGS or "--fast-scratch" in ARGS})
         save("leases.json", leases)
         return lease(number, project, state, leases[-1])
 
@@ -520,6 +525,137 @@ def project(number):
 
 def ssh_name(number):
     return "host-001.%s.project.agentspace" % project(number)
+
+
+class LinuxRuns(unittest.TestCase):
+    """Run the actual remote command against a second local clone. The tools it can start are a closed list."""
+
+    def setUp(self):
+        from pathlib import Path
+
+        self.root = Path(tempfile.mkdtemp(dir=test_base()))
+        self.addCleanup(shutil.rmtree, self.root)
+        self.source = self.root / "source"
+        self.bin = self.root / "bin"
+        self.source.mkdir()
+        self.bin.mkdir()
+        self.env = {
+            "PATH": str(self.bin),
+            "HOME": str(self.root),
+            "USERPROFILE": str(self.root),
+            "AWS_CONFIG_FILE": str(self.root / "nothing"),
+            "GIT_ALLOW_PROTOCOL": "file",
+            "TMPDIR": str(self.root),
+        }
+        for tool in ("python3", "bash", "tar", "mkdir", "mktemp", "grep", "rm", "tail", "git", "flock"):
+            (self.bin / tool).symlink_to("/usr/bin/" + tool)
+        self.stub("mountpoint", '[[ $1 == -q && $2 == "$HOME" ]]')
+        self.stub("agentspace-touch", '[[ $1 == -- ]] && shift && exec "$@"')
+        self.stub("uv", '[[ $1 == run ]] && shift && exec python3 "$@"')
+        self.stub(
+            "agentspace",
+            r"""
+[[ $# == 3 && $1 == ssh && $2 == second-host ]] || exit 99
+[[ $3 == *root=/data/fast-scratch* ]] || exit 98
+export PYTHON_CPU_COUNT=3
+exec bash -c "${3//\/data\/fast-scratch/$HOME}"
+""",
+        )
+        self.git("init", "-q")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "Test")
+        self.git("commit", "-q", "--allow-empty", "-m", "Base")
+        self.git("clone", "-q", ".", str(self.root / "agentspace"))
+        scripts = self.source / "scripts"
+        (scripts / "live").mkdir(parents=True)
+        (self.source / "Cargo.toml").touch()
+        (scripts / "heavy-gate.sh").write_text(
+            "set -eu\n[[ $1 == --out && $3 == --name && $5 == --slots && $6 == 2 && $7 == -- ]]\n"
+            'file=$2/$4.out\nshift 7\n"$@" >"$file"\n'
+        )
+        shutil.copy(os.path.join(LIVE, "windows-fleet-run.py"), scripts / "live")
+        (scripts / "live" / "windows-fleet-host.py").write_text(
+            "import sys, pathlib\n"
+            "args = sys.argv[1:]\n"
+            'assert args[0] == "crates" and pathlib.Path(args[2], "Cargo.toml").exists()\n'
+            'if args[args.index("--most")+1:] == ["3"]:\n'
+            '    print("TOTAL 2 programs in 4 s: 3 passed, 0 failed, 0 ignored; not clean: 0")\n'
+            'elif args[args.index("--most")+1:] == ["7", "-p", "abc; exit 10"]:\n'
+            '    print("TOTAL 1 programs in 4 s: 1 passed, 0 failed, 0 ignored; not clean: 0")\n'
+        )
+        (self.source / "check.py").write_text(
+            "import os, pathlib\n"
+            'assert pathlib.Path(".git").exists() and os.environ["PATH"].startswith(os.environ["HOME"] + "/bin:")\n'
+            'print("27 passed, 0 failed, 0 could not run, 0 not run, in 4 seconds")\n'
+        )
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "The commit to test")
+        self.at = self.git("rev-parse", "HEAD")
+        (self.source / "check.py").write_text("raise SystemExit(10)\n")
+        (scripts / "live" / "windows-fleet-run.py").write_text("raise SystemExit(10)\n")
+        self.git("commit", "-qa", "-m", "A later commit")
+
+    def git(self, *words):
+        return subprocess.run(
+            ["git", *words], cwd=self.source, env=self.env, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    def stub(self, name, script):
+        path = self.bin / name
+        path.write_text("#!/usr/bin/bash\n" + script)
+        path.chmod(0o700)
+
+    def linux(self, name, *more):
+        command = [
+            PYTHON,
+            "-I",
+            os.path.join(LIVE, "windows-fleet-run.py"),
+            "--repo",
+            str(self.source),
+            "here",
+            "--host",
+            "second-host",
+            "--at",
+            self.at,
+            "--out",
+            str(self.root / "out"),
+            "--name",
+            name,
+            *more,
+        ]
+        return subprocess.run(command, env=self.env, capture_output=True, text=True, check=False, timeout=30)
+
+    def test_here_sizes_on_the_second_host_and_passes_overrides_literally(self):
+        automatic = self.linux("1000-wide")
+        self.assertEqual(automatic.returncode, 0)
+        self.assertIn("3 passed", automatic.stdout)
+        override = self.linux("123-small", "--most", "7", "-p", "abc; exit 10")
+        self.assertEqual(override.returncode, 0)
+        self.assertIn("1 passed", override.stdout)
+        self.assertFalse(list(self.root.glob("run.*")))
+
+    def test_check_needs_a_pushed_commit_and_keeps_its_result(self):
+        checked = self.linux("1001-check", "--check")
+        self.assertEqual(checked.returncode, 0)
+        self.assertIn("27 passed", checked.stdout)
+        self.assertEqual(self.linux("1001-check", "--check").returncode, 2)
+        self.assertTrue((self.root / "out/1001-check.remote").read_text() == checked.stdout)
+        self.at = self.git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Unpushed")
+        self.assertNotEqual(self.linux("1002-unpushed", "--check").returncode, 0)
+
+    def test_untrusted_output_and_missing_summary_never_pass(self):
+        self.stub("agentspace", "echo private-text; echo private-text >&2")
+        missing = self.linux("1003-empty")
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertNotIn("private-text", missing.stdout + missing.stderr)
+        self.stub("agentspace", "echo private-text >&2; exit 75")
+        lost = self.linux("1004-lost")
+        self.assertEqual(lost.returncode, 75)
+        self.assertNotIn("private-text", lost.stdout + lost.stderr)
+        self.assertIn("may have run", lost.stdout)
+        self.assertEqual(self.linux("1005-zero", "--most", "0").returncode, 2)
+        self.assertEqual(self.linux("1006-check", "--check", "-p", "abc").returncode, 2)
+        self.assertEqual(self.linux("10000-many").returncode, 2)
 
 
 class Lab(unittest.TestCase):
@@ -1102,6 +1238,30 @@ class Laptop(Lab):
                 "hosts": {str(n): {"project": project(n), "made": None, "state": "set up"} for n in (11, 12, 20)},
             },
         )
+        self.assertEqual(self.calls(), [])
+
+    def test_nvme_follows_only_the_chosen_host_across_an_upgrade(self):
+        fleet = self.path("fleet.json")
+        self.configure(cli="host", nvme="--fast-scratch", pending_gets=1)
+        code, said = self.laptop(
+            "make", "--fleet", fleet, "--card", CARD, "--hosts", "11-12", "--nvme-hosts", "12", "--license-accepted"
+        )
+        self.assertEqual(code, 0, said)
+        self.configure(nvme="--ephemeral-local-nvme")
+        code, said = self.laptop("wake", "--fleet", fleet, "--hosts", "11-12")
+        self.assertEqual(code, 0, said)
+        creates = [row["args"] for row in self.agentspace_calls("lease", "create")]
+        self.assertEqual(len(creates), 4)
+        options = ("--fast-scratch", "--ephemeral-local-nvme")
+        for number, expected in ((11, []), (12, list(options))):
+            flags = [a for args in creates if f"{CARD}-win-{number}-tests" in args for a in args if a in options]
+            self.assertEqual(flags, expected)
+
+    def test_nvme_must_name_a_host_in_the_request(self):
+        code, said = self.laptop(
+            "adopt", "--fleet", self.path("fleet.json"), "--card", CARD, "--hosts", "11", "--nvme-hosts", "12"
+        )
+        self.assertEqual(code, 2, said)
         self.assertEqual(self.calls(), [])
 
     def test_sleep_releases_every_lease_that_is_not_released(self):
