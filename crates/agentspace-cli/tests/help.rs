@@ -332,7 +332,7 @@ fn lease_release_help_says_it_ends_connections_and_is_the_docs_block_byte_for_by
         "A pending lease has no connections to end. Release ends laptop SSH clients\nusing this lease's alias.",
         "Connections from other computers can continue until the stop.",
         "Release removes the local key, certificate and alias.",
-        "Repeating release on a\nreleased or unsatisfiable lease preserves its record.",
+        "Apart from the idle\ncase, repeating release preserves the recorded choice.",
     ] {
         assert!(block.contains(line), "The doc's block lacks a line");
     }

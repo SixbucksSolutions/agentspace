@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-cli/src/commands/resize.rs b/crates/agentspace-cli/src/commands/resize.rs
+--- a/crates/agentspace-cli/src/commands/resize.rs
++++ b/crates/agentspace-cli/src/commands/resize.rs
+@@ -109,5 +109,5 @@
+         retain: Vec::new(),
+         silent: false,
+-        continues: Some(old.id.clone()),
++        continues: None,
+         expires_at: None,
+         released_at: None,

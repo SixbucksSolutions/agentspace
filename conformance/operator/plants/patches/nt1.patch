@@ -10,4 +10,4 @@ index ab50fed..63a6f80 100644
 +    if false && ready && let Some(record) = next.leases.last() {
          name_host(world, &paths, dir, record);
      }
-     Ok((doc, checked))
+     Ok((doc, checked, disks_end))

@@ -82,5 +82,6 @@ pub fn touch(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
     write(dir, &next, &held).map_err(store_error)?;
     drop(held);
     super::reach::reach(Sub::Touch, &next.leases[index], world);
+    super::disk_notice::notice(record.disks_end, &doc);
     Ok(doc)
 }

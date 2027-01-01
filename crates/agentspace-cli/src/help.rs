@@ -92,7 +92,8 @@ Before sending
   The caller MUST substitute its own project and check the hostname, for
   example with agentspace project show demo. A typo creates a separate,
   empty host. An accidental lease SHOULD be released at once. The host's
-  disks still cost money until removal or retirement.
+  boot disk still costs money until retirement. A project whose data
+  disks end with its leases MUST name each disk to keep at release.
 
   --project <name>      Required on the laptop. A host knows its own project.
                         1 to 32 ASCII letters, digits or interior hyphens.
@@ -245,8 +246,10 @@ Data disks
   Every lease SHOULD name the disks its work needs. A disk request starts
   pending and reaches ready only with the disks mounted. A fifth disk gives
   unsupported_disk. Leases on the same host share a disk by name. Disks
-  stay even when omitted. A typo can make another paid disk. A project
-  SHOULD save the reusable lease line in its AGENTS.md.
+  stay during a hold even when omitted. A typo can make another paid disk.
+  On terms that end disks with the last lease, a project MUST name each
+  disk to keep with --retain-data-dir at release, before expiry. A project
+  SHOULD save both the lease and release lines in its AGENTS.md.
 
   A Linux name has 3 to 40 letters, digits and single interior hyphens,
   stored in lowercase. It MUST have at least two words. At least one MUST
@@ -266,7 +269,7 @@ Data disks
   To add or grow a disk during work a caller SHOULD take a second lease
   at the same size and memory with the new disk request. A renew cannot
   do it. The first lease MUST NOT be released until the second is ready.
-  Both SHOULD be released when done. Only removal needs Terry's word.
+  Both SHOULD be released when done. Either release can keep a disk.
 
 Linux storage
   A 12 GiB boot disk has about 5 GiB free and reserves 256 MiB for root.
@@ -430,13 +433,16 @@ A ready lease past expires_at needs replacement. For sign_in_expired see
 agentspace lease --help.
 ";
 
-pub const RELEASE: &str = r"Usage: agentspace lease release <id> [--yes]
+pub const RELEASE: &str = r"Usage: agentspace lease release <id> [--retain-data-dir <name>]... [--yes]
 
 Give back a lease. The last release can end your session.
 RFC 2119 keywords apply.
 
 Arguments and options
   <id>        Lease UUIDv4 in either case
+  --retain-data-dir <name>
+              Keep this data disk. Repeat for each disk to keep. Windows
+              accepts a drive letter with or without a colon, such as D:.
   --yes       A caller on the same host MUST give this when no other ready
               lease there is unexpired. A pending lease is insufficient.
   -h, --help  Print this help and exit
@@ -444,11 +450,18 @@ Arguments and options
 Examples
   agentspace lease release <id>
   agentspace lease release <id> --yes
+  agentspace lease release <id> --retain-data-dir demo-git-repo
+
+On terms that end disks with the last lease, each disk that no release
+keeps is deleted. Expiry keeps none. After an idle release, the project
+can still name disks by releasing again before expiry. A missing disk
+name leaves the lease unchanged. If AWS cannot check, release records
+the names anyway and warns. On older terms every data disk stays.
 
 A holder SHOULD release an unused lease promptly instead of paying until
 expiry or idle release. Sessions SHOULD push or save needed work before
 the last release. The stop ends sessions and erases fast scratch. A new
-lease restarts the host with its persistent disks and sign-ins.
+lease restarts the host with its kept disks and sign-ins.
 
 The last release asks for a stop of that host alone and returns without
 waiting. The stop proceeds only without a live lease. A new lease prevents
@@ -462,8 +475,8 @@ Certificates stay valid to their own expiry.
 Release removes the local key, certificate and alias. A user SHOULD remove
 a desktop profile tied to that lease and keep one using the stable name.
 
-Exit 0 prints JSON. An expired lease can be released. Repeating release on a
-released or unsatisfiable lease preserves its record. A locked file can
+Exit 0 prints JSON. An expired lease can be released. Apart from the idle
+case, repeating release preserves the recorded choice. A locked file can
 delay cleanup by 10 seconds. If deletion still fails, the lease is released
 and the caller SHOULD repeat the command to finish cleanup. Exit 2 means
 invalid input or missing consent and 3 an unknown lease.

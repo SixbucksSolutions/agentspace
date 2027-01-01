@@ -3,7 +3,7 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
 +++ b/crates/agentspace-cli/src/commands/create.rs
 @@ -686,5 +686,7 @@
      reader: &dyn EpicReader,
- ) -> Result<(Value, Option<i64>), LeaseError> {
+ ) -> Result<(Value, Option<i64>, bool), LeaseError> {
 -    let mut req = request(cmd, world, reader)?;
 +    let mut req = request(cmd, world, reader).inspect_err(|_| {
 +        let _ = world.talk.say("That request is parsed as CPU: unknown, mem: unknown, OS: unknown, arch: unknown, GPU: none.\n");

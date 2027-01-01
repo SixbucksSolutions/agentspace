@@ -103,10 +103,12 @@ fn replacement(ask: Request, old: &Record, driver: &str) -> Record {
         driver: Some(driver.to_owned()),
         created_at: String::new(),
         touched_at: None,
-        disks_end: false,
+        // The same write releases the predecessor. The link keeps its hold
+        // open until this lease ends, even during provisioning (D266 P6).
+        disks_end: old.disks_end,
         retain: Vec::new(),
         silent: false,
-        continues: None,
+        continues: Some(old.id.clone()),
         expires_at: None,
         released_at: None,
         ssh: None,
@@ -184,8 +186,10 @@ pub fn resize(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErro
             ));
         }
         new.id = draw_id(world, &file, &new.project)?;
-        new.created_at = format_time(now);
-        new.touched_at = Some(format_time(now));
+        // Even after a clock step, the two sides share one instant, no
+        // earlier than the start of the lease that is being replaced.
+        new.created_at = format_time(now).max(original.created_at.clone());
+        new.touched_at = Some(new.created_at.clone());
         let req = PlaceRequest {
             id: &new.id,
             project: &new.project,
@@ -218,13 +222,18 @@ pub fn resize(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErro
             .check_release(&ctx, &lease)
             .map_err(|f| driver_failure(cmd, &f))?;
         checked(lease_document(&new, now), OutputKind::Lease, Sub::Resize)?;
+        let reversed = super::release_disks::protect(&mut file.leases, &lease_key(original), now);
+        new.disks_end &= !reversed;
         let old = &mut file.leases[index];
         old.state = "released".to_owned();
-        old.released_at = Some(format_time(now));
+        old.released_at = Some(new.created_at.clone());
         old.ssh = None;
         let new_id = new.id.clone();
         file.leases.push(new);
         write(dir, &file, &held).map_err(store_error)?;
+        if reversed {
+            super::release_disks::clock_notice(world);
+        }
         if original.state == "ready" {
             keep_stable(
                 Sub::Resize,

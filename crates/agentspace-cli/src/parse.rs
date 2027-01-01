@@ -98,7 +98,7 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
             QUIET,
         ],
         Sub::Get => &[WAIT],
-        Sub::Release => &[YES],
+        Sub::Release => &[YES, RETAIN, SILENT_HOUR],
         Sub::Resize => &["size", MEMORY, GPU, NVME, OLD_NVME, WAIT, YES],
         Sub::Renew => &["ttl"],
         Sub::List => &["project", "state", "all"],
@@ -142,6 +142,10 @@ const MEMORY: &str = "memory";
 /// up to [`MOST_DISKS`] times, which goes with every other flag of `create`, so it is in none of
 /// [`PAIRS`].
 const DISK: &str = "disk";
+
+/// Names chosen by the project and the alternative used only by the keeper (D266 P3).
+pub(crate) const RETAIN: &str = "retain-data-dir";
+pub(crate) const SILENT_HOUR: &str = "silent-hour";
 
 /// Both switches ask for the same disk. Its reserved name is independent of the CLI (D264).
 const NVME: &str = "ephemeral-local-nvme";
@@ -190,7 +194,18 @@ const SHORT: [(&str, &str); 3] = [("-y", YES), ("-f", FORCE), ("-q", QUIET)];
 
 /// Whether a flag of a subcommand is a switch, which takes no value.
 fn is_switch(name: &str) -> bool {
-    [SWITCH, WAIT, YES, FORCE, QUIET, NVME, OLD_NVME, "all"].contains(&name)
+    [
+        SWITCH,
+        WAIT,
+        YES,
+        FORCE,
+        QUIET,
+        NVME,
+        OLD_NVME,
+        "all",
+        SILENT_HOUR,
+    ]
+    .contains(&name)
 }
 
 /// The `field` of an error about the flag `name`: the name itself, and none for `--yes`, `--force` and
@@ -287,7 +302,8 @@ fn unexpected_argument(arg: &Arg<'_>, sub: Sub) -> LeaseError {
 /// R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P2 and P3), then `--class` first of its own
 /// (D206 G4c; `--memory` among them, D217 M5), and otherwise `--gpu` first of its own (D206 G1).
 /// The two names of the NVMe switch conflict on both `create` and `resize` (D265 H27).
-const PAIRS: [(&str, &str); 20] = [
+const PAIRS: [(&str, &str); 21] = [
+    (RETAIN, SILENT_HOUR),
     (NVME, OLD_NVME),
     ("plan", "size"),
     ("board", "plan"),
@@ -381,6 +397,11 @@ fn pair_ended_by(name: &str, value: &OsString, earlier: &[(String, OsString)]) -
 fn pair_error(pair: &Pair) -> LeaseError {
     let (a, b) = pair.names;
     let message = match (a, b) {
+        (RETAIN, SILENT_HOUR) => {
+            format!(
+                "Options --{a} and --{b} cannot be given together. Only a project can choose which disks to keep."
+            )
+        }
         (NVME, OLD_NVME) => {
             format!("Options --{a} and --{b} cannot be given together. Give --{a} alone.")
         }
@@ -499,10 +520,12 @@ fn takes_id(sub: Sub) -> bool {
 }
 
 /// How many times a flag MAY be given: `list --state`, and from v1.13 `project create --platform`, any
-/// number of times; from v1.16 `create --disk` up to [`MOST_DISKS`]; and every other once.
+/// number of times, as can `release --retain-data-dir` (D266 P3). From v1.16 `create --disk` up to [`MOST_DISKS`]; and every other once.
 fn most_times(sub: Sub, name: &str) -> usize {
     match (sub, name) {
-        (Sub::List, "state") | (Sub::ProjectCreate, "platform") => usize::MAX,
+        (Sub::List, "state") | (Sub::ProjectCreate, "platform") | (Sub::Release, RETAIN) => {
+            usize::MAX
+        }
         (Sub::Create, DISK) => MOST_DISKS,
         _ => 1,
     }
@@ -558,7 +581,7 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                 first_error.get_or_insert_with(|| unknown_option(arg, level));
                 continue;
             };
-            if asked_by.is_some() && matches!(flag.name, "board" | "epic") {
+            if asked_by.is_some() && matches!(flag.name, "board" | "epic" | SILENT_HOUR) {
                 return Parsed::Error(crate::caller::denied());
             }
             if flag.name == "board" {
