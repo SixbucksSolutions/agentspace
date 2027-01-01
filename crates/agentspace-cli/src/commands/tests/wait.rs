@@ -1096,7 +1096,7 @@ fn a_failed_command_writes_its_error_document_alone_beside_a_refusal() {
 
 // ---- Why a lease stays pending (D197 W3 to W5; #0532) --------------------------------------------
 
-/// Every cause of a failed try but [`Cause::NoNetwork`] ([`causes`] has it too), with the end of its line when the last try failed for it, and when a
+/// Every cause of a failed try but [`Cause::NoNetwork`] and [`Cause::DiskFull`] ([`causes`] has both), with the end of its line when the last try failed for it, and when a
 /// later one has begun since, each written out from lease-api.md's Output.
 const CAUSES: [(Cause, &str, &str); 14] = [
     (
@@ -1167,6 +1167,9 @@ const STACK_REFUSED: &str = "AWS refused its stack, or the role agentspace makes
 const STACK_REFUSED_RETRIED: &str = "AWS refused its stack in an earlier try at setting it up, or the role agentspace makes stacks with could not be taken, and a new try has begun since. The lease stays pending.";
 const STACK_STUCK: &str = "its stack is stuck in AWS, and agentspace could not free it. agentspace's keeper can say why. The lease stays pending, and agentspace tries again by itself.";
 const STACK_STUCK_RETRIED: &str = "an earlier try at setting it up found its stack stuck in AWS, and a new try has begun since. The lease stays pending.";
+const FULL: Cause = Cause::DiskFull { free_mib: 0 };
+const DISK_FULL: &str = "its boot disk is full (0 MiB free for the login user). Free space on the boot disk. Use agentspace lease touch <id> to keep the lease pending. Agentspace tries again every 5 minutes, and agentspace lease get <id> --wait tries too.";
+const DISK_FULL_RETRIED: &str = "an earlier try at setting it up found its boot disk full (0 MiB free for the login user), and a new try has begun since. The lease stays pending.";
 const NO_NETWORK: &str = "the region for new hosts has no network. agentspace's keeper can put that right: agentspace-operator network -Region us-east-1. The lease stays pending, and agentspace tries again by itself.";
 const NO_NETWORK_RETRIED: &str = "an earlier try at setting it up found that the region for new hosts has no network, and a new try has begun since. The lease stays pending.";
 const SYNC: &str = "the last try at setting it up failed at its sync step. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.";
@@ -1183,21 +1186,23 @@ fn no_network() -> Cause {
     }
 }
 
-/// [`CAUSES`], and a region with no network.
+/// [`CAUSES`], a full boot disk and a region with no network.
 fn causes() -> Vec<(Cause, &'static str, &'static str)> {
     let mut causes = CAUSES.to_vec();
+    causes.push((FULL, DISK_FULL, DISK_FULL_RETRIED));
     causes.push((no_network(), NO_NETWORK, NO_NETWORK_RETRIED));
     causes
 }
 
-/// The four causes of a last try that end a wait at once, each with its line (D195 R4, D215 R2, D252 A4 and
+/// The five causes of a last try that end a wait at once, each with its line (D195 R4, D215 R2, D252 A4 and
 /// A7).
-fn refusals() -> [(Cause, &'static str); 4] {
+fn refusals() -> [(Cause, &'static str); 5] {
     [
         (Cause::Refused, REFUSED),
         (Cause::StackRefused, STACK_REFUSED),
         (Cause::StackStuck, STACK_STUCK),
         (no_network(), NO_NETWORK),
+        (FULL, DISK_FULL),
     ]
 }
 
@@ -1317,12 +1322,12 @@ fn assert_told_with(by: By, polls: &[Poll], sleeps: u32, rest: Option<&str>, nam
 const TO_THE_BOUND: u32 = 3;
 
 /// Every cause of a note, in each of its two forms, is told in its own words, once: by a `get` at once,
-/// and by a wait as it ends, however many reads found it. Four of the last try's alone end a wait, at its
+/// and by a wait as it ends, however many reads found it. Five of the last try's alone end a wait, at its
 /// first read here: a refusal, of a command or of the stack (D215 R2), a stack that is stuck and a region with
-/// no network (D252 A4, A7). A note of a step, of a try before the present one, and of a project not listed,
+/// no network (D252 A4, A7), or a full boot disk (D265 H24). A note of a step, of a try before the present one, and of a project not listed,
 /// not approved or records not read, does not.
 #[test]
-fn every_cause_of_a_failed_try_is_told_once_and_four_of_them_end_a_wait() {
+fn every_cause_of_a_failed_try_is_told_once_and_five_of_them_end_a_wait() {
     for (cause, failed, retried) in causes() {
         for (setup, rest) in [
             (SetupCheck::Failed(cause.clone()), failed),
@@ -1869,6 +1874,12 @@ fn two_watchers_of_one_host_both_learn_of_one_failure() {
             STACK_REFUSED_RETRIED,
         ),
         (SetupCause::StackStuck, STACK_STUCK, 2, STACK_STUCK_RETRIED),
+        (
+            SetupCause::DiskFull { free_mib: 0 },
+            DISK_FULL,
+            2,
+            DISK_FULL_RETRIED,
+        ),
         (
             SetupCause::NoNetwork {
                 region: "us-east-1".to_string(),

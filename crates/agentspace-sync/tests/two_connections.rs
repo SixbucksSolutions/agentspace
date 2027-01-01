@@ -695,6 +695,26 @@ fn a_failed_step_fails_the_run_with_its_name_and_its_cause() {
     }
 }
 
+/// A disk-full refusal before the unit begins wins even if the second upload also fails.
+#[test]
+fn full_boot_disk_reaches_the_run_note_before_or_during_setup() {
+    for step in ["unpack", "bootstrap"] {
+        let case = Case::new();
+        let why = "the boot disk is full (0 MiB free for the login user)";
+        let line = format!("line failed {step} 0 disk-full 0");
+        let message = if step == "unpack" {
+            case.plan("setup", &["read", &line, "exit 1"]);
+            failed_before(step, why)
+        } else {
+            case.plan("setup", &strs(&until(1, step, &[&line, "exit 1"])));
+            failed_at(step, why)
+        };
+        case.plan("localswim", &["read", "exit 3"]);
+        case.assert_failed(&case.run(), &message, SetupCause::DiskFull { free_mib: 0 });
+        assert_eq!(case.calls("setup"), 1);
+    }
+}
+
 /// The host's refusal of the archive comes before any `begun`, and before the host has any output. (plant l32)
 #[test]
 fn an_archive_the_host_refuses_fails_the_run() {
