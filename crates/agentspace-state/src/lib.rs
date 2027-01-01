@@ -146,6 +146,14 @@ pub struct Record {
     /// it reads as `None`, which a reader takes as its `created_at`, and is written back without it,
     /// byte for byte.
     pub touched_at: Option<String>,
+    /// Whether the project had opted into ending its disks when this lease was made (D265 H4).
+    pub disks_end: bool,
+    /// Disk names kept by an explicit release, in the order recorded.
+    pub retain: Vec<String>,
+    /// Whether the keeper released the lease for lack of proof of life.
+    pub silent: bool,
+    /// The lease this one replaced in a resize (D266 P6).
+    pub continues: Option<String>,
 }
 
 /// One disk a lease was asked with (docs/state.md, What a lease's memory and disks add; D219 N1). A record
@@ -396,7 +404,20 @@ fn record_from(v: &Value) -> Option<Record> {
             .map(disk_from)
             .collect::<Option<Vec<_>>>()?,
     };
+    let retain = match o.get("retain") {
+        None => Vec::new(),
+        Some(names) => names
+            .as_array()?
+            .iter()
+            .map(|name| name.as_str().map(str::to_owned))
+            .collect::<Option<Vec<_>>>()?,
+    };
+    // The schema admits each flag only as true, and omission always means false.
     Some(Record {
+        disks_end: o.contains_key("disks_end"),
+        retain,
+        silent: o.contains_key("silent"),
+        continues: optional("continues")?,
         sized_for,
         plan,
         plan_source,
@@ -503,10 +524,28 @@ fn base_members(r: &Record) -> Map<String, Value> {
     o
 }
 
-/// A record's members as a JSON object, `touched_at`, `driver`, `plan` and `plan_source` included,
-/// for the schema check. `touched_at` is never in [`base_members`], so no lease document holds it.
+/// The storage terms occur only in the state file, in this order (D266 P2).
+fn disk_terms(r: &Record, mut member: impl FnMut(&str, Value)) {
+    if r.disks_end {
+        member("disks_end", Value::Bool(true));
+    }
+    if !r.retain.is_empty() {
+        member("retain", Value::from(r.retain.clone()));
+    }
+    if r.silent {
+        member("silent", Value::Bool(true));
+    }
+    if let Some(id) = &r.continues {
+        member("continues", Value::from(id.as_str()));
+    }
+}
+
+/// All members for the state schema. Only [`base_members`] reach a lease document.
 fn record_value(r: &Record) -> Value {
     let mut o = base_members(r);
+    disk_terms(r, |key, value| {
+        o.insert(key.into(), value);
+    });
     if let Some(t) = &r.touched_at {
         o.insert("touched_at".into(), t.clone().into());
     }
@@ -783,7 +822,7 @@ fn push_record(out: &mut String, r: &Record) {
     if let Some(p) = &r.plan {
         push_member(out, &mut first, "plan", |o| push_value(o, p));
     }
-    // Written last, after `plan` (state.md, What a plan lease adds; pin P25).
+    // Written after `plan` (state.md, What a plan lease adds, pin P25).
     if let Some(p) = &r.plan_source {
         push_member(out, &mut first, "plan_source", |o| {
             o.push_str("{\"board\":");
@@ -795,6 +834,9 @@ fn push_record(out: &mut String, r: &Record) {
             o.push('}');
         });
     }
+    disk_terms(r, |key, value| {
+        push_member(out, &mut first, key, |o| push_value(o, &value));
+    });
     out.push('}');
 }
 
@@ -970,6 +1012,10 @@ mod tests {
             for_project: None,
             label: None,
             touched_at: None,
+            disks_end: false,
+            retain: Vec::new(),
+            silent: false,
+            continues: None,
         }
     }
 

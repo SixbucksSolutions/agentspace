@@ -34,6 +34,8 @@ pub struct Project {
     pub repository: Option<String>,
     /// All five effective limits, including defaults for omitted members.
     pub limits: ProjectLimits,
+    /// Whether new leases take the disk terms of D265 H19. Absent on older entries.
+    pub disks_end: bool,
 }
 
 /// The bounds Terry sets for one project (D261 G7).
@@ -210,6 +212,7 @@ pub fn parse(bytes: &[u8]) -> Result<Projects, Invalid> {
             platforms,
             repository,
             limits,
+            disks_end: item.get("disks_end").is_some(),
         });
     }
     let mut seen = HashSet::new();
