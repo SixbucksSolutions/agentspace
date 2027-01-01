@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
 --- a/crates/agentspace-operator/src/cli.rs
 +++ b/crates/agentspace-operator/src/cli.rs
-@@ -485,6 +485,5 @@
-             | Param::End
+@@ -510,6 +510,5 @@
+             | Param::BringBack
              | Param::DryRun
 -            | Param::Join
 -            | Param::Check => false,

@@ -27,7 +27,8 @@
 //! (D208 S4), checked right after `-Region`. From v1.15 the token guard refuses a Tailscale secret too,
 //! and `tailscale-client` takes `-Remove` and `-Quiet` alone (D208 S11). From v1.16 `-Check` is
 //! `aws-roles`' alone (D215 U1), checked right after `-Join`, and `aws-roles` takes it or `-Remove`, and
-//! `-Quiet`.
+//! `-Quiet`. From v1.26 only `boot-disk` takes `-PutAway` and `-BringBack` (D269 P3). It requires
+//! one action after the host checks and accepts `-DryRun`, as `disk -End` does.
 
 use agentspace_hosts::{HostKey, LINUX_ARM64};
 use agentspace_values::{
@@ -62,6 +63,8 @@ pub enum Command {
     Shared,
     /// From v1.15 (D206 E2, D209 X7): lists, adds, grows or removes the disks a project adds.
     Disk,
+    /// From v1.26 (D268 J16), put away or bring back a host's boot disk.
+    BootDisk,
     /// From v1.15 (D206 V4, D208 S5): opens the desktop of a project's Windows GPU host in Amazon
     /// DCV's viewer.
     Desktop,
@@ -73,7 +76,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in operator.md's order.
-    pub const ALL: [Command; 19] = [
+    pub const ALL: [Command; 20] = [
         Command::Deploy,
         Command::Up,
         Command::Sync,
@@ -90,6 +93,7 @@ impl Command {
         Command::Network,
         Command::Shared,
         Command::Disk,
+        Command::BootDisk,
         Command::Desktop,
         Command::TailscaleClient,
         Command::AwsRoles,
@@ -114,6 +118,7 @@ impl Command {
             Command::Network => "network",
             Command::Shared => "shared",
             Command::Disk => "disk",
+            Command::BootDisk => "boot-disk",
             Command::Desktop => "desktop",
             Command::TailscaleClient => "tailscale-client",
             Command::AwsRoles => "aws-roles",
@@ -158,6 +163,7 @@ pub fn help(level: HelpLevel) -> &'static str {
         HelpLevel::Command(Command::Network) => help_text::NETWORK,
         HelpLevel::Command(Command::Shared) => help_text::SHARED,
         HelpLevel::Command(Command::Disk) => help_text::DISK,
+        HelpLevel::Command(Command::BootDisk) => help_text::BOOT_DISK,
         HelpLevel::Command(Command::Desktop) => help_text::DESKTOP,
         HelpLevel::Command(Command::TailscaleClient) => help_text::TAILSCALE_CLIENT,
         HelpLevel::Command(Command::AwsRoles) => help_text::AWS_ROLES,
@@ -182,6 +188,13 @@ pub enum DiskAction {
     /// `-Remove <name or letter>`, confirmed: the disk and everything on it. With `-DiscardWork`, a Linux
     /// host's alone, nobody looks for work on it first (D209 X13).
     Remove { name: String, discard_work: bool },
+}
+
+/// The one action selected on a `boot-disk` line (D269 P3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BootDiskAction {
+    PutAway { dry_run: bool },
+    BringBack { dry_run: bool },
 }
 
 /// A command line that passed every check.
@@ -229,6 +242,8 @@ pub struct Request {
     pub network_region: Option<String>,
     /// From v1.15 (D206 E2): what `disk` is to do. `None` for every other command.
     pub disk: Option<DiskAction>,
+    /// Only `boot-disk` sets this.
+    pub boot_disk: Option<BootDiskAction>,
     /// `-Join`, from v1.15 (D208 S4): `desktop`'s alone. The host joins Tailscale first, once a
     /// person has approved it.
     pub join: bool,
@@ -291,7 +306,7 @@ pub enum Parsed {
 /// The default `-GiB`.
 pub const DEFAULT_GIB: i32 = 2;
 
-const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles.";
+const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, boot-disk, desktop, tailscale-client and aws-roles.";
 const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 const ALL_APPLIES: &str = "agentspace: -All applies to status, down and sync alone.";
 const HOST_AND_ALL: &str = "agentspace: -Host and -All cannot be given together.";
@@ -378,6 +393,8 @@ enum Param {
     /// From v1.15: `disk -Remove`'s switch that has nobody look for work first (D209 X13).
     DiscardWork,
     End,
+    PutAway,
+    BringBack,
     DryRun,
     /// What v1.16's `disk -Add` took for a disk's speed. Each still takes a value, so that help finds the
     /// line's command after it, and is refused as the line is read (D234 P4).
@@ -429,6 +446,10 @@ impl Param {
             Some(Param::DiscardWork)
         } else if arg.eq_ignore_ascii_case("-End") {
             Some(Param::End)
+        } else if arg.eq_ignore_ascii_case("-PutAway") {
+            Some(Param::PutAway)
+        } else if arg.eq_ignore_ascii_case("-BringBack") {
+            Some(Param::BringBack)
         } else if arg.eq_ignore_ascii_case("-DryRun") {
             Some(Param::DryRun)
         } else if arg.eq_ignore_ascii_case("-Iops") {
@@ -466,6 +487,8 @@ impl Param {
             Param::Name => "-Name",
             Param::DiscardWork => "-DiscardWork",
             Param::End => "-End",
+            Param::PutAway => "-PutAway",
+            Param::BringBack => "-BringBack",
             Param::DryRun => "-DryRun",
             Param::Iops => "-Iops",
             Param::Mbps => "-Mbps",
@@ -483,6 +506,8 @@ impl Param {
             | Param::Unleased
             | Param::DiscardWork
             | Param::End
+            | Param::PutAway
+            | Param::BringBack
             | Param::DryRun
             | Param::Join
             | Param::Check => false,
@@ -722,6 +747,8 @@ pub fn parse(args: &[String]) -> Parsed {
     let mut seen_name = false;
     let mut discard_work = false;
     let mut end = false;
+    let mut put_away = false;
+    let mut bring_back = false;
     let mut dry_run = false;
 
     let mut i = 0;
@@ -749,6 +776,8 @@ pub fn parse(args: &[String]) -> Parsed {
                 Param::Name => &mut seen_name,
                 Param::DiscardWork => &mut discard_work,
                 Param::End => &mut end,
+                Param::PutAway => &mut put_away,
+                Param::BringBack => &mut bring_back,
                 Param::DryRun => &mut dry_run,
                 Param::Iops | Param::Mbps => {
                     return Parsed::Failure(format!(
@@ -855,6 +884,8 @@ pub fn parse(args: &[String]) -> Parsed {
                     | Param::Unleased
                     | Param::DiscardWork
                     | Param::End
+                    | Param::PutAway
+                    | Param::BringBack
                     | Param::DryRun
                     | Param::Join
                     | Param::Check
@@ -929,9 +960,18 @@ pub fn parse(args: &[String]) -> Parsed {
         (seen_rename, Param::Rename),
         (seen_name, Param::Name),
         (end, Param::End),
-        (dry_run, Param::DryRun),
+        (dry_run && command != Command::BootDisk, Param::DryRun),
     ] {
         if given && command != Command::Disk {
+            return Parsed::Failure(format!(
+                "agentspace: {} does not apply to {}.",
+                p.name(),
+                command.name()
+            ));
+        }
+    }
+    for (given, p) in [(put_away, Param::PutAway), (bring_back, Param::BringBack)] {
+        if given && command != Command::BootDisk {
             return Parsed::Failure(format!(
                 "agentspace: {} does not apply to {}.",
                 p.name(),
@@ -1021,6 +1061,7 @@ pub fn parse(args: &[String]) -> Parsed {
             set,
             network_region,
             disk: None,
+            boot_disk: None,
             join: false,
             check,
         });
@@ -1083,6 +1124,7 @@ pub fn parse(args: &[String]) -> Parsed {
             set: None,
             network_region: None,
             disk: Some(action),
+            boot_disk: None,
             join: false,
             check: false,
         });
@@ -1123,6 +1165,7 @@ pub fn parse(args: &[String]) -> Parsed {
             set: None,
             network_region: None,
             disk: None,
+            boot_disk: None,
             join: false,
             check: false,
         });
@@ -1249,7 +1292,7 @@ pub fn parse(args: &[String]) -> Parsed {
         }
     }
 
-    // The last command-line check (D128): no command acts on a host it was not given. Every
+    // The missing host check (D128): no command acts on a host it was not given. Every
     // command but `ca` and `guard` needs `-Host`, or `-All` where `-All` applies; `provision` and
     // `retire` were refused above, by check 4.
     if host.is_none()
@@ -1258,6 +1301,24 @@ pub fn parse(args: &[String]) -> Parsed {
     {
         return Parsed::Failure(message);
     }
+
+    let boot_disk = if command == Command::BootDisk {
+        if seen_gib {
+            return Parsed::Failure("agentspace: -GiB does not apply to boot-disk.".to_string());
+        }
+        Some(match (put_away, bring_back) {
+            (true, false) => BootDiskAction::PutAway { dry_run },
+            (false, true) => BootDiskAction::BringBack { dry_run },
+            _ => {
+                return Parsed::Failure(
+                    "agentspace: boot-disk needs exactly one of -PutAway and -BringBack."
+                        .to_string(),
+                );
+            }
+        })
+    } else {
+        None
+    };
 
     Parsed::Run(Request {
         command,
@@ -1275,6 +1336,7 @@ pub fn parse(args: &[String]) -> Parsed {
         set: None,
         network_region: None,
         disk: None,
+        boot_disk,
         join,
         check: false,
     })
@@ -1544,7 +1606,7 @@ mod tests {
         assert!(matches!(p(&["STATUS", "-All"]), Parsed::Run(r) if r.command == Command::Status));
         assert_eq!(
             fails(&["st"]),
-            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles."
+            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, boot-disk, desktop, tailscale-client and aws-roles."
         );
     }
 
@@ -1552,7 +1614,7 @@ mod tests {
     fn usage_errors_have_their_texts() {
         assert_eq!(
             fails(&[]),
-            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles."
+            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, boot-disk, desktop, tailscale-client and aws-roles."
         );
         assert_eq!(
             fails(&["up", "down"]),
@@ -1643,7 +1705,7 @@ mod tests {
         );
         assert_eq!(
             fails(&["foo", "-GiB", "abc"]),
-            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles."
+            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, boot-disk, desktop, tailscale-client and aws-roles."
         );
         assert_eq!(
             fails(&["-GiB", "abc"]),
@@ -2312,7 +2374,7 @@ mod tests {
         levels.extend(Command::ALL.map(HelpLevel::Command));
         assert_eq!(blocks.len(), levels.len(), "One block per level");
         // Doc order: the top level, then deploy, up, sync, bootstrap, provision, ca, down, status,
-        // grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles,
+        // grow, guard, retire, github-token, region, network, shared, disk, boot-disk, desktop, tailscale-client and aws-roles,
         // which is `Command::ALL`'s order.
         for (block, level) in blocks.iter().zip(levels) {
             assert_eq!(help(level), block, "{level:?}");
@@ -2975,6 +3037,97 @@ mod tests {
         );
         assert_eq!(needs_host(Command::Region), None);
         assert_eq!(needs_host(Command::Network), None);
+    }
+
+    #[test]
+    fn boot_disk_needs_one_action_for_one_host_and_keeps_dry_run() {
+        for (flag, dry_run, expected) in [
+            (
+                "-PutAway",
+                false,
+                BootDiskAction::PutAway { dry_run: false },
+            ),
+            ("-putaway", true, BootDiskAction::PutAway { dry_run: true }),
+            (
+                "-BringBack",
+                false,
+                BootDiskAction::BringBack { dry_run: false },
+            ),
+            (
+                "-BRINGBACK",
+                true,
+                BootDiskAction::BringBack { dry_run: true },
+            ),
+        ] {
+            let mut args = vec![flag, "BOOT-disk", "-Host", "Example.build-host"];
+            if dry_run {
+                args.push("-dryrun");
+            }
+            let request = run(&args);
+            assert_eq!(request.command, Command::BootDisk);
+            assert_eq!(request.boot_disk, Some(expected));
+            assert_eq!(request.disk, None);
+            assert_eq!(request.platform, "linux/arm64");
+            assert_eq!(request.host.as_deref(), Some("example.build-host"));
+            assert!(!request.quiet);
+            args.extend(["-Quiet", "-Platform", "Windows/x86_64"]);
+            let request = run(&args);
+            assert_eq!(request.boot_disk, Some(expected));
+            assert_eq!(request.platform, "windows/amd64");
+            assert!(request.quiet);
+        }
+        assert_eq!(
+            p(&["-DryRun", "-BringBack", "-h", "boot-disk"]),
+            Parsed::Help(HelpLevel::Command(Command::BootDisk))
+        );
+    }
+
+    #[test]
+    fn boot_disk_refuses_ambiguous_and_unrelated_switches() {
+        let base = &["boot-disk", "-Host", "example"][..];
+        for extra in [&[][..], &["-DryRun"], &["-PutAway", "-BringBack"]] {
+            assert_eq!(
+                fails(&[base, extra].concat()),
+                "agentspace: boot-disk needs exactly one of -PutAway and -BringBack."
+            );
+        }
+        for flag in ["-PutAway", "-BringBack", "-DryRun"] {
+            assert_eq!(
+                fails(&[base, &[flag, &flag.to_uppercase()]].concat()),
+                format!("agentspace: {flag} is given more than once.")
+            );
+            for command in Command::ALL {
+                if command == Command::BootDisk || (command == Command::Disk && flag == "-DryRun") {
+                    continue;
+                }
+                assert_eq!(
+                    fails(&[command.name(), flag]),
+                    format!("agentspace: {flag} does not apply to {}.", command.name())
+                );
+            }
+        }
+        assert_eq!(
+            fails(&["boot-disk", "-BringBack"]),
+            "agentspace: boot-disk needs -Host <project>."
+        );
+        assert_eq!(fails(&["boot-disk", "-All", "-PutAway"]), ALL_APPLIES);
+        for extra in [&["-GiB", "2"][..], &["-Add", "D"], &["-End"], &["-Remove"]] {
+            assert_eq!(
+                fails(&[base, &["-PutAway"], extra].concat()),
+                format!("agentspace: {} does not apply to boot-disk.", extra[0])
+            );
+        }
+        let end = run(&[
+            "disk",
+            "-Host",
+            "example",
+            "-Platform",
+            "linux/amd64",
+            "-End",
+            "-DryRun",
+        ]);
+        assert_eq!(end.boot_disk, None);
+        assert_eq!(end.disk, Some(DiskAction::End { dry_run: true }));
     }
 
     // ---- disk (D206 E2) ----
