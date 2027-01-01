@@ -383,3 +383,34 @@ fn an_unreadable_generation_tag_holds_the_entire_host() {
     assert!(apply_hold(&w.host(&no_clock), Caller::Command).is_err());
     assert_eq!(w.changes.get(), 0);
 }
+
+#[test]
+fn a_dry_run_names_the_pause_and_only_a_hold_refuses_the_command() {
+    let mut w = World::linux();
+    let _run = seed(&w, &[prior(&w)]);
+    w.machine = "stopping";
+    let target = w.host(&no_clock);
+    let waited = apply_hold(&target, Caller::DryRun).unwrap();
+    assert_eq!(
+        dry_lines(&target, &waited.report, &waited.keep),
+        [
+            "Nothing would be deleted.",
+            "Waiting: The host's machine is stopping."
+        ]
+    );
+    w.machine = "running";
+    let target = w.host(&no_clock);
+    let Err(error) = apply_hold(&target, Caller::DryRun) else {
+        panic!("A running machine did not hold the end");
+    };
+    assert_eq!(
+        error.message,
+        "Nothing was ended: Held: The host's machine is not stopped."
+    );
+    assert_eq!(w.changes.get(), 0);
+    assert!(
+        !host_dir_keyed(target.home, target.key)
+            .join("disks-end.json")
+            .exists()
+    );
+}

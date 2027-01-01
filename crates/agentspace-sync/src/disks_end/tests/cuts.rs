@@ -678,3 +678,37 @@ fn a_stop_before_launch_is_still_a_contradiction() {
     w.unchanged(End::Released(END), &[]);
     w.unchanged(End::Released(END), &[SOURCE]);
 }
+
+#[test]
+fn the_console_name_is_on_the_save_but_never_selects_a_disk() {
+    for (platform, console_name, wrong) in [
+        (
+            LINUX_ARM64,
+            "demo.linux-arm64.build-tools-maple-source (kept)",
+            CACHE,
+        ),
+        (
+            "windows/amd64",
+            "demo.windows-amd64.build-tools-D (kept)",
+            "E",
+        ),
+    ] {
+        let mut w = World::attached(platform);
+        w.finish();
+        assert!(has(&w.snapshots.borrow()[0], "Name", console_name));
+        for renamed in [true, false] {
+            let tags = w.snapshots.get_mut()[0]["Tags"].as_array_mut().unwrap();
+            if renamed {
+                let name = tags.iter_mut().find(|tag| tag["Key"] == "Name").unwrap();
+                name["Value"] = json!(wrong);
+            } else {
+                tags.retain(|tag| tag["Key"] != "Name");
+            }
+            let disks = agentspace_driver_ec2::limits::kept::read(&w, REGION, &w.key).unwrap();
+            assert!(
+                disks.len() == 1 && disks[0].name == w.kept_name(),
+                "The console name changed disk selection"
+            );
+        }
+    }
+}
