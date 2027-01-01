@@ -33,6 +33,7 @@ use agentspace_sync::disk_gate::may_change_disks;
 use agentspace_sync::disks::{
     AGAIN, Asked, Disk, HostDisks, Instance, PAUSE, Place, command_line, label, read, remove_line,
 };
+use agentspace_sync::disks_end::{self, End, Mode};
 use agentspace_values::{disk_letter, disk_max_gib};
 
 use crate::cli::{DiskAction, WINDOWS_AMD64};
@@ -74,6 +75,9 @@ fn add_line(key: &HostKey, disk: &Disk, gib: i64) -> String {
 
 /// `disk`, for the host whose record was found.
 pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<(), Failure> {
+    if let DiskAction::End { dry_run } = action {
+        return end(parts, host, dry_run);
+    }
     let disks = HostDisks {
         aws: parts.aws,
         region: &host.region,
@@ -91,7 +95,7 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
     }
     let _lock = take_run_lock(&parts.ctx.home, &host.key, "no disk was changed")?;
     match &action {
-        DiskAction::List => Ok(()),
+        DiskAction::List | DiskAction::End { .. } => Ok(()),
         DiskAction::Add { name, gib } => disks
             .make_or_raise(
                 &mut running(parts, host, &disks)?,
@@ -104,6 +108,47 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
             remove(parts, host, &disks, name, *discard_work)
         }
     }
+}
+
+/// D266 P1. Until the lease reader is wired in, no hold can authorize a deletion.
+/// An absent lock is harmless for a dry run with no hold. It MUST NOT create one.
+fn end(parts: &Parts, host: &HostRef, dry_run: bool) -> Result<(), Failure> {
+    let home = &parts.ctx.home;
+    let key = &host.key;
+    let _lock = if dry_run {
+        // A read-only probe never creates the folder or the lock, even beside a retire.
+        if !matches!(agentspace_hosts::run_is_running_keyed(home, key), Ok(false)) {
+            return Err(fail(format!(
+                "agentspace: Cannot check the disks of '{}'. Its provisioning lock is busy or unreadable.",
+                key.host_name()
+            )));
+        }
+        None
+    } else {
+        Some(take_run_lock(home, key, "no disk was changed")?)
+    };
+    let state_dir = parts.reach.lease_state_dir(parts.ctx);
+    let target = disks_end::Host {
+        aws: parts.aws,
+        key,
+        region: &host.region,
+        stack: &host.stack,
+        home,
+        state_dir: &state_dir,
+        now: crate::status::unix_seconds(parts.clock.utc_now()),
+        aws_time: &disks_end::ec2_time,
+    };
+    let keep = Default::default();
+    let mode = if dry_run { Mode::DryRun } else { Mode::Real };
+    let report = disks_end::end(&target, End::Never, &keep, mode)?;
+    if dry_run {
+        for line in disks_end::dry_lines(&target, &report, &keep) {
+            parts.report.report(&line);
+        }
+    } else {
+        parts.say.progress("No disk is due to end.", None);
+    }
+    Ok(())
 }
 
 /// The host's disks on the report's channel, whatever `-Quiet` says, their labels in one column.

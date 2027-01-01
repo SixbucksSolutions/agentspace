@@ -578,6 +578,19 @@ fn a_siblings_grow_and_release_between_observation_and_placement_requires_a_retr
     struct Stub(u64);
     impl Aws for Stub {
         fn call(&self, call: &Call<'_>) -> Result<serde_json::Value, AwsError> {
+            if call.operation == "describe-snapshots" {
+                assert_eq!(
+                    call.args,
+                    [
+                        "--owner-ids",
+                        "self",
+                        "--filters",
+                        "Name=tag:agentspace-project,Values=other",
+                        "Name=tag-key,Values=agentspace-kept"
+                    ]
+                );
+                return Ok(serde_json::json!({"Snapshots":[]}));
+            }
             assert_eq!(call.operation, "describe-volumes");
             assert_eq!(
                 call.args,

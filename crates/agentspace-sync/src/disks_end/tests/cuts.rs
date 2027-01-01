@@ -1,0 +1,269 @@
+//! A cut happens on either side of one AWS action. It unwinds the call immediately,
+//! bypassing even the code that would handle a returned AWS error. Only the
+//! stand-in and the throwaway directory survive the cut.
+
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+
+use super::*;
+
+struct Cut;
+
+fn tags(call: &Call, resource: &str) -> Vec<Value> {
+    let spec = arg(call, "--tag-specifications");
+    let entries = spec
+        .strip_prefix(&format!("ResourceType={resource},Tags=["))
+        .and_then(|s| s.strip_suffix(']'))
+        .expect("Missing tag specifications");
+    entries
+        .split("},{")
+        .map(|tag| {
+            let (key, value) = tag
+                .trim_matches(['{', '}'])
+                .strip_prefix("Key=")
+                .unwrap()
+                .split_once(",Value=")
+                .unwrap();
+            json!({"Key":key, "Value":value})
+        })
+        .collect()
+}
+
+fn has(row: &Value, key: &str, value: &str) -> bool {
+    row["Tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|tag| tag["Key"] == key && tag["Value"] == value)
+}
+
+impl World {
+    pub(super) fn interrupt_at(&self, n: usize, after: bool) {
+        if self.interrupt.get() == Some((n, after)) {
+            self.interrupt.set(None);
+            resume_unwind(Box::new(Cut));
+        }
+    }
+
+    pub(super) fn save(&self, call: &Call) -> Value {
+        assert!(self.machine == "stopped");
+        let id = arg(call, "--volume-id");
+        let volumes = self.volumes.borrow();
+        let disk = volumes
+            .iter()
+            .find(|v| v["VolumeId"] == id)
+            .expect("Unknown volume");
+        let mut snapshots = self.snapshots.borrow_mut();
+        let row = json!({
+            "SnapshotId":format!("snap-{:017x}", snapshots.len()+1),
+            "VolumeId":id,"State":"pending","VolumeSize":disk["Size"],
+            "Tags":tags(call,"snapshot"), "StartTime":"2026-01-01T00:01:00.900000+00:00"
+        });
+        for (key, value) in [
+            ("agentspace-project", PROJECT),
+            ("agentspace-platform", self.key.platform.as_str()),
+            ("agentspace-host", BUILD),
+            (
+                "agentspace-kept",
+                disk["Tags"][3]["Value"].as_str().unwrap(),
+            ),
+            ("agentspace-kept-volume", id),
+            ("agentspace-kept-end", END_TEXT),
+        ] {
+            assert!(has(&row, key, value), "Snapshot missing {key}");
+        }
+        assert!(
+            row["Tags"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|tag| tag["Key"] != "agentspace-copy")
+        );
+        snapshots.push(row.clone());
+        row
+    }
+
+    fn attached(platform: &str) -> Self {
+        let (mut w, first, second) = if platform == "windows/amd64" {
+            (Self::new(platform, "D", "E"), "xvdf", "xvdg")
+        } else {
+            (Self::linux(), "/dev/sdf", "/dev/sdg")
+        };
+        attach(&mut w.volumes.get_mut()[0], first);
+        attach(&mut w.volumes.get_mut()[1], second);
+        w
+    }
+
+    fn kept_name(&self) -> &'static str {
+        if self.key.is_linux_arm64() {
+            SOURCE
+        } else {
+            "D"
+        }
+    }
+
+    // An earlier generation, another disk, or a snapshot that is still pending
+    // is no substitute for a complete copy of the source.
+    fn whole(&self) {
+        let original = self.volumes.borrow().iter().any(|v| {
+            v["VolumeId"] == VOLUME && matches!(v["State"].as_str(), Some("available" | "in-use"))
+        });
+        let saved = self.snapshots.borrow().iter().any(|s| {
+            s["VolumeId"] == VOLUME
+                && s["State"] == "completed"
+                && s["VolumeSize"] == 64
+                && has(s, "agentspace-kept", self.kept_name())
+                && has(s, "agentspace-kept-end", END_TEXT)
+        });
+        assert!(original || saved, "The last whole copy was lost");
+    }
+
+    fn step(&self) -> Value {
+        let report = self.run(End::Released(END), &[self.kept_name()]);
+        self.whole();
+        report
+    }
+
+    fn finish(&self) {
+        for _ in 0..10 {
+            let report = self.step();
+            if report["state"] == "done" {
+                assert!(
+                    self.volumes
+                        .borrow()
+                        .iter()
+                        .all(|v| v["State"] == "deleting")
+                );
+                let snapshots = self.snapshots.borrow();
+                assert_eq!(snapshots.len(), 1);
+                assert!(snapshots[0]["State"] == "completed");
+                return;
+            }
+            assert!(
+                report["state"] == "waiting",
+                "An interrupted end did not resume"
+            );
+            for snapshot in self.snapshots.borrow_mut().iter_mut() {
+                if snapshot["State"] == "pending" {
+                    snapshot["State"] = json!("completed");
+                }
+            }
+        }
+        panic!("End never finished");
+    }
+}
+
+fn interrupt(f: impl FnOnce()) {
+    let failure = catch_unwind(AssertUnwindSafe(f)).expect_err("The planned cut never happened");
+    if !failure.is::<Cut>() {
+        resume_unwind(failure);
+    }
+}
+
+#[test]
+fn every_cut_of_an_end_leaves_a_whole_copy_and_the_repeat_finishes() {
+    for platform in [LINUX_ARM64, "windows/amd64"] {
+        let control = World::attached(platform);
+        control.finish();
+        let calls = control.calls.get();
+        assert!(calls > 5);
+        for n in 1..=calls {
+            for after in [false, true] {
+                let w = World::attached(platform);
+                w.interrupt.set(Some((n, after)));
+                interrupt(|| w.finish());
+                w.whole();
+                // A torn or invented record tells no repeat what to delete.
+                fs::write(
+                    host_dir_keyed(w.folder.path(), &w.key).join("disks-end.json"),
+                    b"{",
+                )
+                .unwrap();
+                w.finish();
+                let changes = w.changes.get();
+                w.finish();
+                assert_eq!(w.changes.get(), changes);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pending_snapshot_is_requested_only_once_and_does_not_substitute_for_the_disk() {
+    let w = World::linux();
+    for _ in 0..2 {
+        let report = w.step();
+        assert!(report["state"] == "waiting");
+        assert!(
+            report["disks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["name"] == SOURCE && d["gib"] == 64 && d["became"] == "saving")
+        );
+        assert_eq!(w.snapshots.borrow().len(), 1);
+        assert!(w.volumes.borrow()[0]["State"] == "available");
+    }
+}
+
+#[test]
+fn an_ambiguous_snapshot_protects_the_host_and_a_siblings_snapshot_is_never_deleted() {
+    for key in [
+        "agentspace-project",
+        "agentspace-platform",
+        "agentspace-host",
+    ] {
+        let mut w = World::linux();
+        w.step();
+        let row = &mut w.snapshots.get_mut()[0];
+        row["State"] = json!("completed");
+        row["Tags"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"Key":key,"Value":"other-build"}));
+        w.changes.set(0);
+        w.unchanged(End::Released(NOW), &[]);
+    }
+    for owner in [Some("other-build"), None] {
+        let mut w = World::linux();
+        w.step();
+        let row = &mut w.snapshots.get_mut()[0];
+        row["State"] = json!("completed");
+        let tags = row["Tags"].as_array_mut().unwrap();
+        tags.retain(|t| t["Key"] != "agentspace-host");
+        if let Some(host) = owner {
+            tags.push(json!({"Key":"agentspace-host","Value":host}));
+        }
+        w.run(End::Released(NOW), &[]);
+        assert_eq!(w.snapshots.borrow().len(), 1);
+    }
+}
+
+#[test]
+fn a_wrong_source_size_or_time_is_not_a_whole_copy() {
+    for (field, value) in [
+        ("VolumeSize", json!(32)),
+        ("VolumeId", json!(SECOND)),
+        ("StartTime", json!("2026-01-01T00:00:01Z")),
+        ("StartTime", json!("Unreadable")),
+    ] {
+        let mut w = World::linux();
+        w.step();
+        let row = &mut w.snapshots.get_mut()[0];
+        row["State"] = json!("completed");
+        row[field] = value;
+        w.step();
+        assert!(w.volumes.borrow()[0]["State"] == "available");
+    }
+}
+
+#[test]
+fn a_failed_snapshot_is_left_until_the_replacement_is_complete() {
+    let mut w = World::linux();
+    w.step();
+    w.snapshots.get_mut()[0]["State"] = json!("error");
+    w.step();
+    let snapshots = w.snapshots.get_mut();
+    assert_eq!(snapshots.len(), 2);
+    assert!(snapshots[0]["State"] == "error" && snapshots[1]["State"] == "pending");
+    w.finish();
+}

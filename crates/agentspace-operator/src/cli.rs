@@ -168,8 +168,10 @@ pub fn help(level: HelpLevel) -> &'static str {
 /// on a Linux platform, its name (D219 N1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiskAction {
-    /// None of `-Add`, `-Grow`, `-Rename` and `-Remove`: the host's disks are listed.
+    /// With no action the host's disks are listed.
     List,
+    /// `-End [-DryRun]` applies the hold's terms, or only reports what would happen.
+    End { dry_run: bool },
     /// `-Add <name or letter> -GiB <n>`: a disk of at least `gib` GiB, 32 to `disk_max_gib`.
     Add { name: String, gib: i32 },
     /// `-Grow <name or letter> -GiB <n>`: `gib` GiB more, 1 to `disk_max_gib`.
@@ -375,6 +377,8 @@ enum Param {
     Name,
     /// From v1.15: `disk -Remove`'s switch that has nobody look for work first (D209 X13).
     DiscardWork,
+    End,
+    DryRun,
     /// What v1.16's `disk -Add` took for a disk's speed. Each still takes a value, so that help finds the
     /// line's command after it, and is refused as the line is read (D234 P4).
     Iops,
@@ -423,6 +427,10 @@ impl Param {
             Some(Param::Name)
         } else if arg.eq_ignore_ascii_case("-DiscardWork") {
             Some(Param::DiscardWork)
+        } else if arg.eq_ignore_ascii_case("-End") {
+            Some(Param::End)
+        } else if arg.eq_ignore_ascii_case("-DryRun") {
+            Some(Param::DryRun)
         } else if arg.eq_ignore_ascii_case("-Iops") {
             Some(Param::Iops)
         } else if arg.eq_ignore_ascii_case("-Mbps") {
@@ -457,6 +465,8 @@ impl Param {
             Param::Rename => "-Rename",
             Param::Name => "-Name",
             Param::DiscardWork => "-DiscardWork",
+            Param::End => "-End",
+            Param::DryRun => "-DryRun",
             Param::Iops => "-Iops",
             Param::Mbps => "-Mbps",
             Param::Join => "-Join",
@@ -472,6 +482,8 @@ impl Param {
             | Param::All
             | Param::Unleased
             | Param::DiscardWork
+            | Param::End
+            | Param::DryRun
             | Param::Join
             | Param::Check => false,
             Param::Remove => for_disk,
@@ -709,6 +721,8 @@ pub fn parse(args: &[String]) -> Parsed {
     let mut seen_rename = false;
     let mut seen_name = false;
     let mut discard_work = false;
+    let mut end = false;
+    let mut dry_run = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -734,6 +748,8 @@ pub fn parse(args: &[String]) -> Parsed {
                 Param::Rename => &mut seen_rename,
                 Param::Name => &mut seen_name,
                 Param::DiscardWork => &mut discard_work,
+                Param::End => &mut end,
+                Param::DryRun => &mut dry_run,
                 Param::Iops | Param::Mbps => {
                     return Parsed::Failure(format!(
                         "agentspace: A disk has a size alone, so leave {} out.",
@@ -838,6 +854,8 @@ pub fn parse(args: &[String]) -> Parsed {
                     | Param::All
                     | Param::Unleased
                     | Param::DiscardWork
+                    | Param::End
+                    | Param::DryRun
                     | Param::Join
                     | Param::Check
                     | Param::Iops
@@ -910,6 +928,8 @@ pub fn parse(args: &[String]) -> Parsed {
         (discard_work, Param::DiscardWork),
         (seen_rename, Param::Rename),
         (seen_name, Param::Name),
+        (end, Param::End),
+        (dry_run, Param::DryRun),
     ] {
         if given && command != Command::Disk {
             return Parsed::Failure(format!(
@@ -1023,6 +1043,16 @@ pub fn parse(args: &[String]) -> Parsed {
         let Some(platform) = platform else {
             return Parsed::Failure(DISK_PLATFORM.to_string());
         };
+        if dry_run && !end {
+            return Parsed::Failure(
+                "agentspace: -DryRun applies to disk's -End alone.".to_string(),
+            );
+        }
+        if end && (seen_add || seen_grow || seen_rename || remove) {
+            return Parsed::Failure(
+                "agentspace: disk takes one of -End, -Add, -Grow, -Rename and -Remove.".to_string(),
+            );
+        }
         let key = host_key(&argument, &platform);
         let size = gib.zip(gib_text.as_deref());
         let action = match disk_action(
@@ -1033,6 +1063,7 @@ pub fn parse(args: &[String]) -> Parsed {
             discard_work,
             &key,
         ) {
+            Ok(DiskAction::List) if end => DiskAction::End { dry_run },
             Ok(action) => action,
             Err(message) => return Parsed::Failure(message),
         };

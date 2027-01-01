@@ -3158,7 +3158,7 @@ operator -h | --help
 **Help** (v1.19's change to it, `shared`, E1.19-T01-S01's text under D244 B1; v1.17's change to it, `-Iops` and `-Mbps` out, E1.17-T01-S02's text under D230 X3 and D234 P4; v1.16's change to it, `-Rename` and `-Name`, E1.16-T02-S04's text under D219 N5; v1.16's change to it, `aws-roles` and `-Check`, E1.16-T01-S04's text under D215 U1; v1.16's change to it, `<disk>` for `disk`'s `<letter>`, `-Iops` and `-Mbps`, E1.16-T01-S07's text under D217 K2 and D219 N1; v1.15's last change to it, `tailscale-client`, E1.15-T02-S08's text under D208 S11; v1.15's change to it, `disk`, `-Add`, `-Grow` and `-Remove <letter>`, E1.15-T01-S03's text under D206 E2; v1.15's change to it, `desktop` and `-Platform`'s text, E1.15-T01-S09's under D206 V4; v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
 
 ```
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-DiscardWork] [-End [-DryRun]] [-Join] [-Check] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
@@ -3240,10 +3240,12 @@ Parameters:
   -Rename <disk>   For disk on a Linux host: the disk to give another name
   -Name <new name> For disk -Rename: the disk's new name
   -DiscardWork     For disk -Remove on a Linux host: look for no unsaved work
+  -End             For disk: apply the terms of the host's last lease hold
+  -DryRun          For disk -End: report what would happen without changes
   -Join            For desktop: let the host join Tailscale first
   -Check           For aws-roles: change nothing, and say what differs
   -Quiet           Print no progress or warnings; failures, status and
-                   disk's list still print
+                   disk's list and dry run still print
   -h, --help       Print this help, or a command's, and exit
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
@@ -7918,9 +7920,9 @@ makes a new host.
 
 Refuses, before any AWS call, a host with a live lease,
 and a host that a provisioning run or a deploy is working
-on. It then reads the disks the project added to the host, the one AWS call
-before its first change, and refuses a host that still has one, or whose
-disks cannot be read; disk -Remove removes one. A host with no record has
+on. It then reads the host's volumes and kept snapshots before its first
+change. It refuses a host that still has a disk or whose disks cannot be
+read. Use disk -Remove to remove one. A host with no record has
 nothing to retire. Run it again to finish a retire that stopped part way.
 
 Exit codes: 0 retired, or nothing to retire; 1 failure.
@@ -8414,15 +8416,14 @@ its old figures, and what AWS answers to a change that it refuses.
 **Help** (E1.15-T01-S03's text, under D206 E2, as E1.15-T02-S09 changed it, under D209 X7 and X13, E1.16-T01-S07, under D217 K2 and D219 N1, E1.16-T02-S04, under D219 N5, and E1.17-T01-S02, under D230 X3 and D234 P4):
 
 ```
-Usage: agentspace-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
+Usage: agentspace-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork] | -End [-DryRun]] [-Quiet]
 
 Use -Host <project>.<hostname> for a named host. The project alone selects
 the original host on that platform.
 
 Lists, adds, grows, renames or removes the disks a project adds to its host,
-up to four. Each is an EBS volume of its own, encrypted, gp3, and stays when
-the host stops. A disk has a size alone, with no speed to ask for. With none
-of -Add, -Grow, -Rename and -Remove it lists the host's disks.
+up to four. Each has its own encrypted gp3 volume. A disk put away between
+leases is a snapshot. With no action this lists both kinds of disk.
 
 <disk> is a disk's name on Linux, where the disk is at /data/<name>, and its
 letter on Windows, D, E, F or G, which is the drive's. A name is 3 to 40
@@ -8450,7 +8451,10 @@ new one gets a letter.
   -Remove <disk>    Delete the disk and everything on it, for good. A Linux
                     host first looks for work in git that is only there, and
                     refuses when it finds any.
-  -DiscardWork      With -Remove on Linux: look for no work.
+  -DiscardWork      Skip the check for work on Linux. Required to remove
+                    a Linux disk that is put away.
+  -End              Apply the terms of the host's last lease hold.
+  -DryRun           With -End, report what would happen without changes.
   -GiB <n>          For -Add, the disk's size, 32 to 512 on Linux and 32 to
                     16384 on Windows; for -Grow, the GiB to add.
   -Confirm <host name>:<disk>
@@ -8458,11 +8462,11 @@ new one gets a letter.
                     such as orchard.linux-arm64.build:build-cache for a
                     named host or orchard.windows-amd64:D for the original
                     Windows host.
-  -Quiet            Print no progress; the list and failures still print.
+  -Quiet            Print no progress. The list, dry run and failures still print.
 
--Add, -Grow and -Rename need the host running: take a lease first. So does
--Remove on Linux without -DiscardWork. The list and every other -Remove do
-not. All but the list refuse a host that a provisioning run, a deploy or
+-Add, -Grow and -Rename of a volume need the host running. So does -Remove
+on Linux without -DiscardWork. A disk put away can be renamed with its host
+stopped. All but the list refuse a host that a provisioning run, a deploy or
 another disk command is working on. AWS allows four changes of a disk in 24
 hours, each only once the one before is completed, which can take hours. A
 disk that holds anything is never formatted. retire refuses a host that still

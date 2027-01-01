@@ -1,0 +1,158 @@
+//! Kept data disks (D265 H5, H8 and H22). The limit, operator and disk engine
+//! use one interpretation of AWS's tags. A project's own copies are separate.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use agentspace_hosts::HostKey;
+use agentspace_operator_api::{Aws, Call, CallerFailure, Failure, Output};
+use agentspace_values::{FAST_SCRATCH, check_disk_gib, disk_letter, is_copy_id, is_disk_name_form};
+use serde_json::Value;
+
+/// A generation of a kept disk. Its source is AWS's VolumeId checked against
+/// the volume named in the tags, never just a name shared with another disk.
+#[derive(Clone, Debug)]
+pub struct Snapshot {
+    pub id: String,
+    pub name: String,
+    pub volume: String,
+    pub gib: i64,
+    pub end: i64,
+    pub started: i64,
+    pub state: String,
+}
+
+/// AWS gives UTC with either suffix and sometimes fractions of a second.
+/// A creation in the same whole second as a cutoff is not before it.
+pub fn aws_time(text: &str) -> Option<i64> {
+    let utc = text
+        .strip_suffix('Z')
+        .or_else(|| text.strip_suffix("+00:00"))?;
+    let seconds = match utc.split_once('.') {
+        None => utc,
+        Some((whole, fraction))
+            if !fraction.is_empty() && fraction.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            whole
+        }
+        _ => return None,
+    };
+    agentspace_state::parse_time(&format!("{seconds}Z"))
+}
+
+fn uncertain() -> Failure {
+    Failure {
+        message: "agentspace: The kept disks could not be verified. Check their snapshots before trying again.".into(),
+        caller: CallerFailure::Same,
+    }
+}
+
+fn parse(row: &Value, project: &str) -> Option<(HostKey, Snapshot)> {
+    let mut tags = BTreeMap::new();
+    for tag in row["Tags"].as_array()? {
+        if tags
+            .insert(tag["Key"].as_str()?, tag["Value"].as_str()?)
+            .is_some()
+        {
+            return None;
+        }
+    }
+    let platform = *tags.get("agentspace-platform")?;
+    let host = tags.get("agentspace-host").copied();
+    let key = HostKey::from_parts(project, platform, host);
+    if !key.is_valid()
+        || key.record_host() != host
+        || *tags.get("agentspace-project")? != project
+        || tags.contains_key("agentspace-copy")
+    {
+        return None;
+    }
+    let name = *tags.get("agentspace-kept")?;
+    let valid = if platform == "windows/amd64" {
+        disk_letter(name).is_some() && name.bytes().all(|b| b.is_ascii_uppercase())
+    } else {
+        is_disk_name_form(name) && name != FAST_SCRATCH
+    };
+    let volume = row["VolumeId"].as_str()?;
+    let hex = volume.strip_prefix("vol-")?;
+    let id = row["SnapshotId"].as_str()?;
+    if !valid
+        || !is_copy_id(id)
+        || volume != *tags.get("agentspace-kept-volume")?
+        || !matches!(hex.len(), 8 | 17)
+        || !hex
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    {
+        return None;
+    }
+    let gib = i32::try_from(row["VolumeSize"].as_i64()?).ok()?;
+    check_disk_gib(platform, gib).ok()?;
+    let end = agentspace_state::parse_time(tags.get("agentspace-kept-end")?)?;
+    let started = aws_time(row["StartTime"].as_str()?)?;
+    let state = row["State"].as_str()?;
+    if !matches!(state, "pending" | "completed" | "error") || started < end {
+        return None;
+    }
+    Some((
+        key,
+        Snapshot {
+            id: id.into(),
+            name: name.into(),
+            volume: volume.into(),
+            gib: gib.into(),
+            end,
+            started,
+            state: state.into(),
+        },
+    ))
+}
+
+/// One read per region. A repeated ID or a partial page makes the count unknown.
+pub(super) fn inventory(
+    aws: &dyn Aws,
+    region: &str,
+    project: &str,
+) -> Result<Vec<(HostKey, Snapshot)>, Failure> {
+    if !agentspace_state::is_region(region) || !agentspace_values::is_normalized_project(project) {
+        return Err(uncertain());
+    }
+    let result = aws
+        .call(&Call {
+            region,
+            service: "ec2",
+            operation: "describe-snapshots",
+            args: &[
+                "--owner-ids",
+                "self",
+                "--filters",
+                &format!("Name=tag:agentspace-project,Values={project}"),
+                "Name=tag-key,Values=agentspace-kept",
+            ],
+            output: Output::Json,
+        })
+        .map_err(|_| uncertain())?;
+    if !result["NextToken"].is_null() {
+        return Err(uncertain());
+    }
+    let mut seen = BTreeSet::new();
+    let mut rows = Vec::new();
+    for item in result["Snapshots"].as_array().ok_or_else(uncertain)? {
+        let (key, snapshot) = parse(item, project).ok_or_else(uncertain)?;
+        if !seen.insert(snapshot.id.clone()) {
+            return Err(uncertain());
+        }
+        rows.push((key, snapshot));
+    }
+    Ok(rows)
+}
+
+/// All generations of this host alone. No name is resolved across siblings.
+pub fn read(aws: &dyn Aws, region: &str, key: &HostKey) -> Result<Vec<Snapshot>, Failure> {
+    if !key.is_valid() {
+        return Err(uncertain());
+    }
+    Ok(inventory(aws, region, &key.project)?
+        .into_iter()
+        .filter_map(|(owner, disk)| (owner == *key).then_some(disk))
+        .collect())
+}

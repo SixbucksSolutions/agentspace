@@ -76,6 +76,7 @@ mod deploy;
 mod deploy_events;
 pub mod disk_gate;
 pub mod disks;
+pub mod disks_end;
 mod embedded;
 mod files;
 mod fingerprint;
