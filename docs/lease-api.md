@@ -797,8 +797,10 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
     neither the stdout document nor the exit code. A `create` without `--wait` never writes it. A caller
     MUST NOT parse it, or read it as a failure.
 - **On failure (any other exit code), a command MUST write nothing to stdout, and exactly one error
-  document to stderr**, followed by one line feed ([Exit codes and errors](#exit-codes-and-errors)). From v1.20
-  the line of a `create`, above, MAY stand before it, so **a caller MUST take stderr's last line for the document**.
+  document to stderr**, followed by one line feed ([Exit codes and errors](#exit-codes-and-errors)).
+  The request summary from `create` and disk notices already written before a later failure
+  MAY precede the error. **A caller MUST take stderr's last line for the document.** A release
+  can report its disk choices before credential cleanup fails.
 - **Output JSON MUST be compact:** no whitespace outside strings, UTF-8 with no byte order mark,
   and a line feed (never a carriage return) after the document.
 - **A command that cannot write its stdout has failed** (architect, 2026-11-19, for
@@ -3092,7 +3094,10 @@ RFC 2119 keywords apply. From the v1.25 install, [`project show`](#agentspace-pr
 reports `end_with_lease` for new leases. A project registered from that install starts with `true`.
 An existing project starts with `false`. Agentspace's keeper MUST wait until that project's keeper
 has updated its release commands and confirmed before switching it on. Each lease keeps the terms
-it had at creation (D265 H4, H19).
+it had at creation (D265 H4, H19), with one safeguard. If a new creation, replacement or
+release would predate a creation or release already recorded for that host, agentspace
+switches the affected record and all the host's live leases to the old terms. It warns on
+stderr that the clock went back and the disks stay until a later lease ends.
 
 **With `false`, disks stay until explicitly removed.** With `true`, the following rules apply to
 a host with one ready lease. Neither the boot disk nor a project [copy](#agentspace-copy) ends this way.
@@ -4645,14 +4650,19 @@ agentspace lease release "$lease_id" --retain-data-dir survey-source --retain-da
 ```
 
 On Windows the name is the drive letter, for example `--retain-data-dir D`. The CLI also accepts
-`d` or `D:` and records `D`. A release with a name the host lacks is refused and lists the available
-disks. If AWS cannot be asked, the release still goes through with a warning. Agentspace MUST NOT
+`d` or `D:` and records `D`. When a release can record names, a name the host lacks causes
+a refusal listing the available disks. If AWS cannot be asked, the release still goes through with a warning. Agentspace MUST NOT
 delete any disk until every kept name is accounted for. The old terms accept and check the same names
 and keep all disks (D265 H6, H7).
 
 On the new terms stderr reports the result. When disks are due and the inventory is available,
 it lists what goes and what stays by name and size. Stdout describes the lease. On the old terms
 a release with retention names reports that all disks stay. Without names the old output is unchanged.
+
+**A lease that never reached `ready` holds no disks unless it came from a resize.** Releasing
+it succeeds without recording any names. If an earlier idle lease still holds the disks,
+stderr names it and its deadline. The caller MUST release **that earlier lease** with the
+names to keep before it expires. A pending replacement from a resize accepts names itself.
 
 The keeper alone uses `--silent-hour` for an idle release. A caller on a host MUST NOT use it.
 An explicit release before expiry replaces such a release with its own time and names. This is the
@@ -4744,8 +4754,7 @@ sees:
 - **A caller MAY retry an ordinary release with the same arguments.** A repeat cannot add
   names to keep. The CLI parses but ignores new names even before deletion. Only a timely explicit release
   after silence changes a previous release.
-  - **The help's "Releasing a released or unsatisfiable lease again keeps its record" means that
-    an ordinary repeat does not change the record** (architect, 2026-11-19, gap FB-03; reworded in v0.08-T01, since
+  - **An ordinary repeat does not change the record** (architect, 2026-11-19, gap FB-03; reworded in v0.08-T01, since
     a second `release` now ends connections too). The table above binds: a second `release` of a
     `released` lease still deletes what a failed one left, and ends a connection of its alias that
     remains.
