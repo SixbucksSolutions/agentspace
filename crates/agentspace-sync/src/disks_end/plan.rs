@@ -54,17 +54,7 @@ impl Disk {
                 "A name to keep belongs only to a newer volume.",
             ));
         }
-        let mut generations = BTreeMap::new();
         for saved in &self.copies {
-            // A retried request can make two snapshots of one source.
-            // One hold and name cannot have two different sources or sizes.
-            let identity = (saved.volume.as_str(), saved.gib);
-            if generations
-                .insert(saved.end, identity)
-                .is_some_and(|old| old != identity)
-            {
-                return Err(UNCERTAIN);
-            }
             if saved.end > due || (saved.end < due && saved.started >= due) {
                 return Err(Pause::Held("A kept snapshot may belong to a later hold."));
             }

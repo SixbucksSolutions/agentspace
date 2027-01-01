@@ -426,6 +426,9 @@ fn read_disks(
         args: &["--filters", &of_project, &of_platform],
         output: Output::Json,
     })?;
+    if !answer["NextToken"].is_null() {
+        return Err(unexpected(DESCRIBE_VOLUMES, "NextToken"));
+    }
     let volumes = answer
         .get("Volumes")
         .and_then(Value::as_array)
@@ -1121,6 +1124,7 @@ impl HostDisks<'_> {
         if before.id != after.id
             || before.snapshot != after.snapshot
             || before.restore_token != after.restore_token
+            || (before.verified_tags && !after.verified_tags)
         {
             return Err(not_reached(
                 "agentspace: The disk changed while waiting for AWS.".to_string(),

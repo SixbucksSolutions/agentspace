@@ -14,16 +14,9 @@ fn uncertain() -> Failure {
 /// A pending save still has its source. If the volume is gone, only a
 /// complete snapshot of the latest generation can stand for it.
 fn latest(rows: &[Snapshot]) -> Result<&Snapshot, Failure> {
-    let last = rows
-        .iter()
+    rows.iter()
         .max_by_key(|s| (s.end, s.state == "completed", s.started, &s.id))
-        .ok_or_else(uncertain)?;
-    for row in rows.iter().filter(|s| s.end == last.end) {
-        if row.volume != last.volume || row.gib != last.gib {
-            return Err(uncertain());
-        }
-    }
-    Ok(last)
+        .ok_or_else(uncertain)
 }
 
 /// The caller MUST hold the run lock (RFC 2119). A put-away disk

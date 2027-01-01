@@ -112,6 +112,7 @@ fn ambiguous_or_incomplete_inventory_never_authorizes_a_grow() {
     }
     for answer in [
         json!({"Snapshots":[saved(1),saved(1)]}),
+        json!({"Snapshots":[saved(1),saved(2)]}),
         json!({"Snapshots":[],"NextToken":"more"}),
         json!({}),
     ] {

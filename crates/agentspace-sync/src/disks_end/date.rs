@@ -2,7 +2,7 @@
 //! RFC 2119 keywords apply. The request MUST be unsigned and HTTPS only.
 //! No redirect, user configuration, proxy header or partial response can set the clock.
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::time::Duration;
 
 use agentspace_run::Program;
@@ -11,16 +11,15 @@ use crate::limited::{self, Ran};
 
 /// One unsigned HEAD to this region's EC2 endpoint. A non-2xx response
 /// still has a server time. Curl checks the server certificate by default.
-pub fn ec2_time(region: &str) -> Option<i64> {
+pub fn ec2_time(region: &str, system_root: &Path) -> Option<i64> {
     if !agentspace_state::is_region(region) {
         return None;
     }
-    #[cfg(windows)]
-    let path = PathBuf::from(std::env::var_os("SystemRoot")?)
-        .join("System32")
-        .join("curl.exe");
-    #[cfg(not(windows))]
-    let path = PathBuf::from("/usr/bin/curl");
+    let path = if cfg!(windows) {
+        system_root.join("System32").join("curl.exe")
+    } else {
+        Path::new("/usr/bin/curl").to_owned()
+    };
     if !path.is_absolute() {
         return None;
     }
@@ -113,6 +112,6 @@ mod tests {
         }
         assert_eq!(date("HTTP/2 400\r\n\r\n"), None);
         assert_eq!(date(answer(stamp).trim_end()), None);
-        assert_eq!(ec2_time("us-east-2/other"), None);
+        assert_eq!(ec2_time("us-east-2/other", Path::new("")), None);
     }
 }

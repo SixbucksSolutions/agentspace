@@ -81,6 +81,7 @@ impl World {
                 .iter()
                 .all(|tag| tag["Key"] != "agentspace-copy")
         );
+        assert!(agentspace_copies::copy_row(PROJECT, REGION, &row).is_ok_and(|v| v.is_none()));
         snapshots.push(row.clone());
         row
     }

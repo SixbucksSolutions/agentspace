@@ -149,6 +149,7 @@ fn end_target<'a>(
     parts: &'a Parts,
     host: &'a HostRef,
     state_dir: &'a std::path::Path,
+    aws_time: &'a dyn Fn(&str) -> Option<i64>,
 ) -> disks_end::Host<'a> {
     disks_end::Host {
         aws: parts.aws,
@@ -158,7 +159,7 @@ fn end_target<'a>(
         home: &parts.ctx.home,
         state_dir,
         now: crate::status::unix_seconds(parts.clock.utc_now()),
-        aws_time: &disks_end::ec2_time,
+        aws_time,
     }
 }
 
@@ -178,7 +179,8 @@ fn end(parts: &Parts, host: &HostRef, dry_run: bool) -> Result<(), Failure> {
         Some(take_run_lock(home, key, "no disk was changed")?)
     };
     let state_dir = parts.reach.lease_state_dir(parts.ctx);
-    let target = end_target(parts, host, &state_dir);
+    let clock = |region: &str| disks_end::ec2_time(region, &parts.ctx.system_root);
+    let target = end_target(parts, host, &state_dir, &clock);
     let keep = Default::default();
     let mode = if dry_run { Mode::DryRun } else { Mode::Real };
     let report = disks_end::end(&target, End::Never, &keep, mode)?;
@@ -463,7 +465,7 @@ fn rename(
 /// machine allows a change of a put-away disk.
 fn check_put_away(parts: &Parts, host: &HostRef, disk: Option<&Disk>) -> Result<(), Failure> {
     let state_dir = parts.reach.lease_state_dir(parts.ctx);
-    disks_end::check_stopped(&end_target(parts, host, &state_dir), disk)
+    disks_end::check_stopped(&end_target(parts, host, &state_dir, &|_| None), disk)
 }
 
 fn snapshot_changes_allowed() -> Result<(), Failure> {

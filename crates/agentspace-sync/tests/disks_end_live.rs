@@ -187,8 +187,10 @@ fn a_real_end_and_return() {
         std::thread::sleep(Duration::from_secs(10));
     }
     println!("Saved one disk and verified the source volume was gone.");
-    // The throwaway operator also signs the SSH certificate for this alias.
+    // The keeper's stopped-state check signed the certificate. A nested
+    // start never sends a board token to the throwaway host.
     let up = Command::new(operator)
+        .env("AGENTSPACE_NESTED", "1")
         .args([
             "up",
             "-Host",

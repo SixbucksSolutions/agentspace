@@ -137,9 +137,22 @@ pub(super) fn inventory(
     }
     let mut seen = BTreeSet::new();
     let mut rows = Vec::new();
+    let mut generations = BTreeMap::new();
+    let mut sources = BTreeMap::new();
     for item in result["Snapshots"].as_array().ok_or_else(uncertain)? {
         let (key, snapshot) = parse(item, project).ok_or_else(uncertain)?;
-        if !seen.insert(snapshot.id.clone()) {
+        // A lost response can leave two snapshots of one generation.
+        // Neither a rename nor an end can choose between distinct sources.
+        let disk = (key.host_name(), snapshot.name.clone());
+        let identity = (snapshot.volume.clone(), snapshot.gib);
+        if !seen.insert(snapshot.id.clone())
+            || generations
+                .insert((disk.clone(), snapshot.end), identity.clone())
+                .is_some_and(|old| old != identity)
+            || sources
+                .insert(snapshot.volume.clone(), disk.clone())
+                .is_some_and(|old| old != disk)
+        {
             return Err(uncertain());
         }
         rows.push((key, snapshot));
