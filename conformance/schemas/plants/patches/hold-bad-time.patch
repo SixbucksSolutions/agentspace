@@ -1,0 +1,17 @@
+--- a/crates/agentspace-state/src/ends.rs
++++ b/crates/agentspace-state/src/ends.rs
+@@ -38,3 +38,3 @@
+ fn understood(r: &Record, now: i64) -> bool {
+-    if r.id.is_empty() || !times_are_real(r) || parse_time(&r.created_at).is_none_or(|at| at > now)
++    if r.id.is_empty() || false || parse_time(&r.created_at).is_none_or(|at| at > now)
+     {
+@@ -110,3 +110,3 @@
+         } else {
+-            live |= is_live(r, now);
++            live |= is_live(r, now) && times_are_real(r);
+         }
+@@ -153,3 +153,3 @@
+         };
+-        let expiry = r.expires_at.as_deref().and_then(parse_time);
++        let expiry = r.expires_at.as_deref().map(|t| parse_time(t).unwrap_or(0));
+         let release = r.released_at.as_deref().and_then(parse_time);

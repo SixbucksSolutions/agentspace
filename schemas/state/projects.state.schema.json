@@ -43,6 +43,10 @@
             { "contains": { "properties": { "platform": { "const": "windows/amd64" } } }, "minContains": 0, "maxContains": 1 }
           ]
         },
+        "disks_end": {
+          "description": "New leases of this project take the disk terms of D265 H19. Absent on older entries until confirmed.",
+          "const": true
+        },
         "most_hosts": {
           "description": "The most hosts this project can have, counting all platforms and all host states together (D259 H11). An entry without this member permits eight.",
           "type": "integer",

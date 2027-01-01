@@ -1,0 +1,10 @@
+--- a/crates/agentspace-state/src/ends.rs
++++ b/crates/agentspace-state/src/ends.rs
+@@ -146,6 +146,7 @@
+             {
+                 return None;
+             }
++            if child.expires_at.is_none() { break; }
+             r = child;
+         }
+         let Some(start) = start else {

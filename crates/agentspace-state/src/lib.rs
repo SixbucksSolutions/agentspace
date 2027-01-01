@@ -16,6 +16,7 @@
 
 mod atomic;
 mod echo;
+mod ends;
 mod github;
 #[cfg(windows)]
 mod github_windows;
@@ -37,6 +38,7 @@ use std::fmt;
 
 pub use atomic::{WriteFailure, write_atomically, write_atomically_within};
 pub use echo::{EchoStays, StdinConsole, SystemConsole, Unseen, with_stdin_echo_off};
+pub use ends::{Ends, ends, ends_before_run};
 pub use github::{
     GithubToken, StateFailure, github_token, github_token_path, is_github_token,
     remove_github_token, store_github_token,
@@ -95,7 +97,7 @@ pub struct Record {
     /// adds; D74, D81). Stored last, after `driver`, and never in any output (pin P25).
     pub plan: Option<serde_json::Value>,
     /// Where a board lease's plan came from: the board, the ticket and the card's revision read
-    /// (docs/state.md; D86, D89). Stored last, after `plan` (pin P25), and never in any output.
+    /// (docs/state.md; D86, D89). Stored after `plan` (pin P25), and never in any output.
     pub plan_source: Option<PlanSource>,
     /// Whether the lease was created with `create --resident` (docs/state.md, What a resident lease
     /// adds; D138 R2). Stored, and printed in the lease document, as `"resident":true` right after
@@ -146,6 +148,14 @@ pub struct Record {
     /// it reads as `None`, which a reader takes as its `created_at`, and is written back without it,
     /// byte for byte.
     pub touched_at: Option<String>,
+    /// Whether the project had opted into ending its disks when this lease was made (D265 H4).
+    pub disks_end: bool,
+    /// Disk names kept by an explicit release, in the order recorded.
+    pub retain: Vec<String>,
+    /// Whether the keeper released the lease for lack of proof of life.
+    pub silent: bool,
+    /// The lease this one replaced in a resize (D266 P6).
+    pub continues: Option<String>,
 }
 
 /// One disk a lease was asked with (docs/state.md, What a lease's memory and disks add; D219 N1). A record
@@ -396,7 +406,20 @@ fn record_from(v: &Value) -> Option<Record> {
             .map(disk_from)
             .collect::<Option<Vec<_>>>()?,
     };
+    let retain = match o.get("retain") {
+        None => Vec::new(),
+        Some(names) => names
+            .as_array()?
+            .iter()
+            .map(|name| name.as_str().map(str::to_owned))
+            .collect::<Option<Vec<_>>>()?,
+    };
+    // The schema admits each flag only as true, and omission always means false.
     Some(Record {
+        disks_end: o.contains_key("disks_end"),
+        retain,
+        silent: o.contains_key("silent"),
+        continues: optional("continues")?,
         sized_for,
         plan,
         plan_source,
@@ -503,10 +526,28 @@ fn base_members(r: &Record) -> Map<String, Value> {
     o
 }
 
-/// A record's members as a JSON object, `touched_at`, `driver`, `plan` and `plan_source` included,
-/// for the schema check. `touched_at` is never in [`base_members`], so no lease document holds it.
+/// The storage terms occur only in the state file, in this order (D266 P2).
+fn disk_terms(r: &Record, mut member: impl FnMut(&str, Value)) {
+    if r.disks_end {
+        member("disks_end", Value::Bool(true));
+    }
+    if !r.retain.is_empty() {
+        member("retain", Value::from(r.retain.clone()));
+    }
+    if r.silent {
+        member("silent", Value::Bool(true));
+    }
+    if let Some(id) = &r.continues {
+        member("continues", Value::from(id.as_str()));
+    }
+}
+
+/// All members for the state schema. Only [`base_members`] reach a lease document.
 fn record_value(r: &Record) -> Value {
     let mut o = base_members(r);
+    disk_terms(r, |key, value| {
+        o.insert(key.into(), value);
+    });
     if let Some(t) = &r.touched_at {
         o.insert("touched_at".into(), t.clone().into());
     }
@@ -783,7 +824,7 @@ fn push_record(out: &mut String, r: &Record) {
     if let Some(p) = &r.plan {
         push_member(out, &mut first, "plan", |o| push_value(o, p));
     }
-    // Written last, after `plan` (state.md, What a plan lease adds; pin P25).
+    // Written after `plan` (state.md, What a plan lease adds, pin P25).
     if let Some(p) = &r.plan_source {
         push_member(out, &mut first, "plan_source", |o| {
             o.push_str("{\"board\":");
@@ -795,6 +836,9 @@ fn push_record(out: &mut String, r: &Record) {
             o.push('}');
         });
     }
+    disk_terms(r, |key, value| {
+        push_member(out, &mut first, key, |o| push_value(o, &value));
+    });
     out.push('}');
 }
 
@@ -970,6 +1014,10 @@ mod tests {
             for_project: None,
             label: None,
             touched_at: None,
+            disks_end: false,
+            retain: Vec::new(),
+            silent: false,
+            continues: None,
         }
     }
 
@@ -2554,6 +2602,84 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn storage_terms_are_private_and_do_not_change_the_guard_or_idle_clock() {
+        for before in [
+            plain(),
+            ready(plain()),
+            released(ready(planned())),
+            unsatisfiable(plain(), "no_capacity", "No room."),
+        ] {
+            let bytes = serialize(&one(before.clone())).unwrap();
+            let old = parse(&bytes).unwrap();
+            assert!(!old.leases[0].disks_end);
+            assert!(old.leases[0].retain.is_empty());
+            assert!(!old.leases[0].silent && old.leases[0].continues.is_none());
+            assert!(serialize(&old).unwrap() == bytes);
+            for silent in [false, true] {
+                let mut record = before.clone();
+                record.disks_end = true;
+                record.continues = Some(ID.replacen('3', "4", 1));
+                if record.state == "released" {
+                    record.silent = silent;
+                    if !silent {
+                        record.retain = vec!["maple-tree".into(), "apple-tree".into()];
+                    }
+                }
+                let new = one(record.clone());
+                let written = serialize(&new).unwrap();
+                assert!(parse(&written).unwrap() == new);
+                for now in [at(CREATED), at(RELEASED), at(EXPIRES)] {
+                    assert!(lease_document(&record, now) == lease_document(&before, now));
+                    assert!(
+                        list_document(&new, None, &[], now) == list_document(&old, None, &[], now)
+                    );
+                    assert_eq!(lease_end(&record, now), lease_end(&before, now));
+                    assert_eq!(is_live(&record, now), is_live(&before, now));
+                    assert_eq!(
+                        lease_horizon(&new.leases, &record.project, now, 0),
+                        lease_horizon(&old.leases, &record.project, now, 0)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn storage_terms_reject_bad_flags_names_and_states() {
+        let mut doc: Value =
+            serde_json::from_slice(&serialize(&one(released(ready(plain())))).unwrap()).unwrap();
+        for (key, bad) in [
+            ("disks_end", json!(false)),
+            ("silent", json!(false)),
+            ("continues", json!("unknown")),
+            ("retain", json!([])),
+            ("retain", json!(["a-tree", "a-tree"])),
+            ("retain", json!(["D"])),
+            ("retain", json!(["not-a-name\n"])),
+            ("retain", json!(null)),
+        ] {
+            doc["leases"][0][key] = bad;
+            assert!(parse(&serde_json::to_vec(&doc).unwrap()).is_err(), "{key}");
+            doc["leases"][0].as_object_mut().unwrap().remove(key);
+        }
+        let mut record = ready(plain());
+        record.silent = true;
+        assert!(serialize(&one(record.clone())).is_err());
+        record.silent = false;
+        record.retain = vec!["apple-tree".into()];
+        assert!(serialize(&one(record.clone())).is_err());
+        record = released(record);
+        record.silent = true;
+        assert!(serialize(&one(record.clone())).is_err());
+        record.silent = false;
+        record.platform = "windows/amd64".into();
+        assert!(serialize(&one(record.clone())).is_err());
+        record.retain = vec!["D".into(), "G".into()];
+        let file = one(record);
+        assert!(parse(&serialize(&file).unwrap()).unwrap() == file);
     }
 
     // A recorded touch (state.md, What a recorded touch adds; D153 F11, D156 T10).

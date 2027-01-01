@@ -84,6 +84,7 @@ fn an_empty_list_has_no_place() {
             approved: "2026-11-20".to_string(),
             platforms: Some(Vec::new()),
             repository: None,
+            disks_end: false,
             limits: agentspace_hosts::ProjectLimits::defaults(),
         }],
     };

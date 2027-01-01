@@ -34,6 +34,8 @@ pub struct Project {
     pub repository: Option<String>,
     /// All five effective limits, including defaults for omitted members.
     pub limits: ProjectLimits,
+    /// Whether new leases take the disk terms of D265 H19. Absent on older entries.
+    pub disks_end: bool,
 }
 
 /// The bounds Terry sets for one project (D261 G7).
@@ -210,6 +212,7 @@ pub fn parse(bytes: &[u8]) -> Result<Projects, Invalid> {
             platforms,
             repository,
             limits,
+            disks_end: item.get("disks_end").is_some(),
         });
     }
     let mut seen = HashSet::new();
@@ -301,6 +304,7 @@ impl NewProject<'_> {
             entry.insert("platforms".to_string(), Value::Array(approvals));
         }
         entry.insert("repository".to_string(), json!(self.repository));
+        entry.insert("disks_end".to_string(), Value::Bool(true));
         Value::Object(entry)
     }
 }
@@ -686,10 +690,11 @@ mod tests {
             assert_eq!(
                 text(t.path()),
                 format!(
-                    "{{\"version\":0,\"projects\":[{{\"name\":\"demo\",\"approved\":\"2026-12-23\",{member}\"repository\":\"Example/demo\"}}]}}\n"
+                    "{{\"version\":0,\"projects\":[{{\"name\":\"demo\",\"approved\":\"2026-12-23\",{member}\"repository\":\"Example/demo\",\"disks_end\":true}}]}}\n"
                 )
             );
             let list = read_projects(t.path()).unwrap();
+            assert!(list.projects[0].disks_end);
             for platform in ["linux/arm64", "linux/amd64", "windows/amd64"] {
                 assert_eq!(
                     is_approved(&list, "demo", platform),
@@ -697,6 +702,17 @@ mod tests {
                     "{platform}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn disk_terms_require_an_explicit_true_and_default_to_the_old_terms() {
+        let entry = json!({"name":"demo","approved":"2026-12-23"});
+        let mut list = json!({"version":0,"projects":[entry]});
+        assert!(!parse(&serde_json::to_vec(&list).unwrap()).unwrap().projects[0].disks_end);
+        for value in [json!(false), json!(null), json!("true"), json!(1)] {
+            list["projects"][0]["disks_end"] = value;
+            assert!(parse(&serde_json::to_vec(&list).unwrap()).is_err());
         }
     }
 
@@ -710,7 +726,7 @@ mod tests {
         add(t.path(), &demo(&platforms(&["linux/arm64"]))).unwrap();
         assert_eq!(
             text(t.path()),
-            "{\"projects\":[{\"approved\":\"2026-11-20\",\"platforms\":[{\"approved\":\"2026-11-21\",\"platform\":\"linux/amd64/v3\"}],\"repository\":\"a/B.c\",\"name\":\"one\"},{\"name\":\"two\",\"approved\":\"2999-12-31\"},{\"name\":\"demo\",\"approved\":\"2026-12-23\",\"repository\":\"Example/demo\"}],\"version\":0}\n"
+            "{\"projects\":[{\"approved\":\"2026-11-20\",\"platforms\":[{\"approved\":\"2026-11-21\",\"platform\":\"linux/amd64/v3\"}],\"repository\":\"a/B.c\",\"name\":\"one\"},{\"name\":\"two\",\"approved\":\"2999-12-31\"},{\"name\":\"demo\",\"approved\":\"2026-12-23\",\"repository\":\"Example/demo\",\"disks_end\":true}],\"version\":0}\n"
         );
     }
 

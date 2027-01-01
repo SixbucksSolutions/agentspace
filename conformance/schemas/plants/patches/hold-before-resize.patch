@@ -1,0 +1,10 @@
+--- a/crates/agentspace-state/src/ends.rs
++++ b/crates/agentspace-state/src/ends.rs
+@@ -94,6 +94,7 @@
+     let mut live = false;
+     let mut pending: Option<i64> = None;
+     for r in leases.iter().filter(|r| on_host(r)) {
++        if before_run && r.continues.is_some() && r.state == "pending" { continue; }
+         if !ids.insert(&r.id) || !understood(r, now) {
+             return None;
+         }

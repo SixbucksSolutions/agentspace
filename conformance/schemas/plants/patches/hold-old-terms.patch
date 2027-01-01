@@ -1,0 +1,11 @@
+--- a/crates/agentspace-state/src/lib.rs
++++ b/crates/agentspace-state/src/lib.rs
+@@ -416,7 +416,7 @@
+     };
+     // The schema admits each flag only as true, and omission always means false.
+     Some(Record {
+-        disks_end: o.contains_key("disks_end"),
++        disks_end: true,
+         retain,
+         silent: o.contains_key("silent"),
+         continues: optional("continues")?,
