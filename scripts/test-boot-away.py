@@ -230,6 +230,14 @@ class StandIn:
         self.baseline = lambda: None
         self.warm_copy = lambda: {"State": "completed"}
 
+    def timed_lookup(self):
+        self.calls.append("lookup")
+        if self.fault == "lookup":
+            raise self.code.Failed("Missing machine")
+
+    def log_tails(self):
+        return []
+
     def close(self):
         self.closed = True
         if self.part == "retire" and (not self.gone or self.mapping or self.snap != "completed"):
@@ -400,10 +408,12 @@ class LiveTests(unittest.TestCase):
                     self.assertIn("lease", host.calls)
                     self.assertFalse(StandIn(boot, part, "files").run())
                     self.assertFalse(StandIn(boot, part, "wrong-source").run())
+                self.assertEqual(host.calls.count("lookup"), int(part == "round"))
                 self.assertEqual("-BringBack" in host.calls, part == "manual")
                 self.assertFalse(StandIn(boot, part, "cleanup").run())
         for part, fault in [
             ("round", "plain"),
+            ("round", "lookup"),
             ("manual", "skipped"),
             ("make", "extra-volume"),
             ("round", "older"),
@@ -413,6 +423,137 @@ class LiveTests(unittest.TestCase):
         ]:
             with self.subTest(part=part, fault=fault):
                 self.assertFalse(StandIn(boot, part, fault).run())
+
+    def test_refused_pass_reports_both_views_without_retry(self):
+        host = StandIn(boot, "manual", "")
+        machine = host.observe()
+        volume = host.volume(host.new)
+        volume["Attachments"] = [
+            {"State": "attaching", "Device": "/dev/root", "InstanceId": "hidden", "VolumeId": host.new}
+        ]
+        for action in ("-PutAway", "-BringBack", "down", "-End"):
+            with self.subTest(action=action):
+                messages = []
+                with (
+                    patch.object(
+                        host, "operator_call", create=True, return_value=(1, "", "Refused " + host.new)
+                    ) as call,
+                    patch.object(host, "observe", return_value=machine) as observe,
+                    patch.object(host, "inventory", return_value=[volume]) as inventory,
+                    patch.object(host, "look", create=True, side_effect=lambda: boot.Trial.look(host)),
+                    patch.object(boot.new, "say", messages.append),
+                    patch.object(boot.time, "sleep", side_effect=AssertionError("Unexpected retry")),
+                    self.assertRaisesRegex(boot.Failed, "Operator refused"),
+                ):
+                    boot.Trial.pass_once(host, action)
+                call.assert_called_once_with(action)
+                text = " ".join(messages)
+                self.assertIn(f"{action} exit 1: Refused <vol>", text)
+                self.assertFalse(any(value in text for value in ("hidden", host.new, host.original)))
+                boot_action = action in ("-PutAway", "-BringBack")
+                self.assertEqual(observe.call_count, int(boot_action))
+                self.assertEqual(inventory.call_count, int(boot_action))
+                if boot_action:
+                    self.assertIn("'Status': 'attached'", text)
+                    self.assertIn("'State': 'attaching'", text)
+                    self.assertIn("of ours: True", text)
+                    self.assertIn("volume original", text)
+
+    def test_unavailable_evidence_does_not_replace_refusal(self):
+        host = StandIn(boot, "manual", "")
+        messages = []
+        with (
+            patch.object(host, "operator_call", create=True, return_value=(1, "Operator reason", "")),
+            patch.object(host, "observe", side_effect=OSError("hidden")),
+            patch.object(host, "inventory", side_effect=KeyError("hidden")),
+            patch.object(host, "look", create=True, side_effect=lambda: boot.Trial.look(host)),
+            patch.object(boot.new, "say", messages.append),
+            self.assertRaisesRegex(boot.Failed, "Operator refused -BringBack"),
+        ):
+            boot.Trial.pass_once(host, "-BringBack")
+        self.assertIn("Operator reason", messages[0])
+        self.assertIn("machine view unavailable", messages[1])
+        self.assertIn("volume view unavailable", messages[2])
+        self.assertNotIn("hidden", " ".join(messages))
+
+    def test_extra_read_times_only_the_filtered_call(self):
+        machine = {"InstanceId": "expected"}
+        one = {"Instances": [machine]}
+        for reservations, token, ok in [
+            ([one], None, True),
+            ([], None, False),
+            ([one, one], None, False),
+            ([{"Instances": [machine, machine]}], None, False),
+            ([{"Instances": [{"InstanceId": "other"}]}], None, False),
+            ([one], "another", False),
+        ]:
+            with self.subTest(count=len(reservations), ok=ok):
+                host = types.SimpleNamespace(
+                    name="round", instance="expected", verified=lambda: types.SimpleNamespace(stack="stack")
+                )
+                result = {"Reservations": reservations, "NextToken": token}
+                messages = []
+                with (
+                    patch.object(host, "ec2", create=True, return_value=result) as read,
+                    patch.object(boot.time, "monotonic", side_effect=[3, 3.125]),
+                    patch.object(boot.new, "say", messages.append),
+                    contextlib.nullcontext() if ok else self.assertRaises(boot.Failed),
+                ):
+                    boot.Trial.timed_lookup(host)
+                read.assert_called_once_with(
+                    "describe-instances",
+                    "--no-paginate",
+                    "--instance-ids",
+                    "expected",
+                    "--filters",
+                    "Name=tag:aws:cloudformation:stack-name,Values=stack",
+                )
+                if ok:
+                    self.assertIn("0.125 s, exactly one machine", messages[0])
+                else:
+                    self.assertFalse(messages)
+
+    def test_failed_part_keeps_masked_private_tails_before_cleanup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = StandIn(boot, "round", "")
+            host = types.SimpleNamespace(
+                name=source.name, project=source.project, target=source.target, home=Path(folder) / source.project
+            )
+            host.state = host.home / ".agentspace"
+            host.log_tails = lambda: boot.Trial.log_tails(host)
+            private = host.state / "hosts" / "private"
+            private.mkdir(parents=True)
+            planted = [
+                source.original,
+                "snap-" + "a" * 17,
+                "i-" + "2" * 17,
+                "vpc-" + "3" * 8,
+                "4" * 12,
+                "agentspace-test-" + "b" * 8,
+                "-".join("c" * n for n in (8, 4, 4, 4, 12)),
+            ]
+            logs = [host.state / "release.log", host.state / "attention.log", private / "provision.log"]
+            for failed, leftovers in ((False, False), (True, False), (False, True)):
+                for path in logs:
+                    path.write_text("Old line\n" * 20 + "Latest " + " ".join(planted), encoding="utf-8")
+                messages = []
+
+                def close():
+                    logs[-1].unlink()
+                    return ["left"] if leftovers else []
+
+                with (
+                    patch.object(host, "close", create=True, side_effect=close),
+                    patch.object(boot, "Trial", return_value=host, wraps=boot.Trial),
+                    patch.object(boot, "run_part", side_effect=boot.Failed("Fault") if failed else None),
+                    patch.object(boot.new, "say", messages.append),
+                ):
+                    self.assertEqual(boot.trial(None, "arm", "round"), not (failed or leftovers))
+                text = " ".join(messages)
+                self.assertFalse(any(value in text for value in planted))
+                for path in logs:
+                    self.assertEqual(f"{path.name} — Latest" in text, failed or leftovers)
+                    self.assertLessEqual(text.count(path.name), 8)
 
     def test_wrong_settings(self):
         mapping = {"Status": "attached", "VolumeId": "original", "DeleteOnTermination": True}
@@ -624,7 +765,7 @@ class LiveTests(unittest.TestCase):
             ),
             ("round", "files", 't.files() == expected, "Returned files', 'True, "Returned files'),
             ("detached", "wrong-source", 'mapping["VolumeId"] == t.original, "Lease failed', 'True, "Lease failed'),
-            ("retire", "cleanup", "passed and not left", "passed"),
+            ("retire", "cleanup", "passed and cleaned", "passed"),
         ]:
             with self.subTest(part=part, fault=fault):
                 self.assertEqual(SOURCE.count(needle), 1)
