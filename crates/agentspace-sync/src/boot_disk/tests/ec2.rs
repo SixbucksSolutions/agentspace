@@ -62,15 +62,21 @@ fn inventory(rows: &[Value], call: &Call, kind: &str) -> Result<Value, AwsError>
 }
 
 impl World {
-    fn instance(&self) -> Value {
+    fn instance(&self, rows: &[Value]) -> Value {
         let mut mappings = Vec::new();
-        for volume in self.volumes.borrow().iter() {
+        for volume in rows {
             for a in volume["Attachments"].as_array().unwrap() {
                 if a["InstanceId"] == INSTANCE {
+                    let attached = agentspace_driver_ec2::limits::kept::aws_instant(
+                        a["AttachTime"].as_str().unwrap(),
+                    )
+                    .unwrap()
+                    .0;
+                    let stamp = format_time(attached + self.lag.borrow().skew);
                     mappings.push(json!({
                         "DeviceName":a["Device"],
                         "Ebs":{"VolumeId":volume["VolumeId"], "Status":a["State"],
-                            "AttachTime":a["AttachTime"], "DeleteOnTermination":a["DeleteOnTermination"]}
+                            "AttachTime":stamp, "DeleteOnTermination":a["DeleteOnTermination"]}
                     }));
                 }
             }
@@ -88,6 +94,8 @@ impl World {
     }
 
     fn describe(&self, call: &Call) -> Result<Value, AwsError> {
+        let lagged = self.lag.borrow_mut().read(call);
+        let rows = lagged.as_deref();
         let mut answer = match call.operation {
             "describe-stacks" => {
                 assert!(
@@ -98,12 +106,14 @@ impl World {
             }
             "describe-instances" => {
                 assert!(arg(call, "--instance-ids") == INSTANCE);
-                self.instance()
+                self.instance(rows.unwrap_or(&self.volumes.borrow()))
             }
-            "describe-volumes" => inventory(&self.volumes.borrow(), call, "Volumes")?,
+            "describe-volumes" => {
+                inventory(rows.unwrap_or(&self.volumes.borrow()), call, "Volumes")?
+            }
             "describe-snapshots" => {
                 assert!(arg(call, "--owner-ids") == "self");
-                inventory(&self.snapshots.borrow(), call, "Snapshots")?
+                inventory(rows.unwrap_or(&self.snapshots.borrow()), call, "Snapshots")?
             }
             "describe-volume-status" => {
                 let id = arg(call, "--volume-ids");
@@ -281,7 +291,9 @@ impl Aws for World {
             if self.interrupt.get() == Some((n, false)) {
                 return Err(lost());
             }
+            let old = self.lag.borrow().before(self, call.operation);
             let answer = self.write(call)?;
+            self.lag.borrow_mut().publish(self, call.operation, &old);
             if self.interrupt.get() == Some((n, true)) {
                 return Err(lost());
             }

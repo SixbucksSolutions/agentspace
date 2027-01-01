@@ -131,7 +131,19 @@ fn save(host: &Host<'_>, m: &Machine, disk: &Volume) -> Check<()> {
         "create-snapshot",
         &["--volume-id", &disk.id, "--tag-specifications", &spec],
     )
-    .map_err(|_| SNAP)
+    .map_err(|_| SNAP)?;
+    // A second pass must see this save before it can request another.
+    for _ in 0..60 {
+        if let Some(saved) = selected(&inventory(host).map_err(|_| SNAP)?, m)? {
+            return if saved.source == disk.id && saved.size == disk.size {
+                Ok(())
+            } else {
+                Err(SNAP)
+            };
+        }
+        restore::pause();
+    }
+    Err(SNAP)
 }
 
 fn advance(host: &Host<'_>, m: &Machine, dry: bool) -> Check<(Step, i64)> {
@@ -350,6 +362,25 @@ fn remove(
         }
         same(host, m)?;
         change(host, "delete-volume", &["--volume-id", &disk.id]).map_err(|_| UNKNOWN)?;
+        // Once deletion has started the source cannot be attached. It
+        // can stay visible in that state for over half an hour (D262 S19).
+        for _ in 0..60 {
+            let Some(seen) = restore::checked_volume(host, m, &disk.id).map_err(|_| UNKNOWN)?
+            else {
+                return Ok((away, saved.size));
+            };
+            if !seen.attachments.is_empty()
+                || seen.size != disk.size
+                || seen.machine != disk.machine
+            {
+                return Err(CHANGED);
+            }
+            if matches!(seen.state.as_str(), "deleting" | "deleted") {
+                return Ok((away, saved.size));
+            }
+            restore::pause();
+        }
+        return Err(CHANGED);
     }
     Ok((away, saved.size))
 }

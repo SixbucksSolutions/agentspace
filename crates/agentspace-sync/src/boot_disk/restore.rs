@@ -41,7 +41,8 @@ pub(super) fn back(host: &Host<'_>) -> Result<Back, Failure> {
     if let Some(root) = &machine.root {
         if root.status == "attached"
             && (root.delete_on_termination
-                || volume(host, &root.id)?.is_some_and(|disk| disk.machine.is_none()))
+                || checked_volume(host, &machine, &root.id)?
+                    .is_some_and(|disk| disk.machine.is_none()))
         {
             return Ok(Back::WasThere);
         }
@@ -58,6 +59,15 @@ pub(super) fn back(host: &Host<'_>) -> Result<Back, Failure> {
     }
     let saved = current(host, &machine)?;
     let id = match candidate(host, &machine, &saved)? {
+        Some(disk)
+            if matches!(disk.attachments.as_slice(), [link]
+            if link.machine == machine.id && link.device == machine.root_name
+                && matches!(link.status.as_str(), "attaching" | "attached")) =>
+        {
+            // A cut can leave the volume view ahead of the root mapping.
+            finish(host, &machine, &disk.id, Some(saved.size))?;
+            return Ok(Back::WasThere);
+        }
         Some(disk) => disk.id,
         None => create(host, &machine, &saved)?,
     };

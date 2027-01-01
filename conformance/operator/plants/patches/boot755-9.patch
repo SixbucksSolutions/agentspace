@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-sync/src/boot_disk/restore.rs b/crates/agentspace-sync/src/boot_disk/restore.rs
+--- a/crates/agentspace-sync/src/boot_disk/restore.rs
++++ b/crates/agentspace-sync/src/boot_disk/restore.rs
+@@ -317,4 +317,7 @@
+         return Err(fail(CHANGED));
+     }
++    if root.as_ref().is_some_and(|r| r.status == "attached" && !agrees(&disk, r)) {
++        return Err(fail(CHANGED));
++    }
+     Ok(root.filter(|root| disk.machine.is_some() && agrees(&disk, root)))
+ }
