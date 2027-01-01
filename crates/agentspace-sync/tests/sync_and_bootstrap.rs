@@ -73,7 +73,7 @@ impl Say for Seen {
     fn detail(&self, _: &str) {}
 }
 
-/// Hosts that run since long ago. Each start and wait finds one ready with its two calls.
+/// Hosts that run since long ago. One read of the root precedes the two start and wait calls.
 struct Running<'a> {
     seen: &'a Seen,
     /// The instance whose every call finds AWS signed out.
@@ -84,7 +84,11 @@ struct Running<'a> {
 
 impl Aws for Running<'_> {
     fn call(&self, call: &Call) -> Result<Value, AwsError> {
-        let id = call.args.last().unwrap();
+        let id = call
+            .args
+            .windows(2)
+            .find(|p| p[0] == "--instance-ids")
+            .unwrap()[1];
         self.seen.add(format!("aws {} {id}", call.operation));
         assert!(
             agentspace_run::ready_instance().is_none(),
@@ -98,6 +102,12 @@ impl Aws for Running<'_> {
         }
         assert_eq!(call.operation, "describe-instances");
         Ok(json!({"Reservations": [{"Instances": [{
+            "InstanceId": id, "Placement":{"AvailabilityZone":"us-east-2a"},
+            "RootDeviceName":"/dev/sda1","RootDeviceType":"ebs",
+            "BlockDeviceMappings":[{"DeviceName":"/dev/sda1","Ebs":{
+                "VolumeId":format!("vol-{:017x}", 1), "Status":"attached",
+                "AttachTime":"2020-01-01T00:00:00Z","DeleteOnTermination":true
+            }}],
             "State": {"Name": "running"}, "LaunchTime": "2020-01-01T00:00:00+00:00"
         }]}]}))
     }
@@ -379,11 +389,16 @@ fn alias(n: usize, platform: &str) -> String {
     HostKey::new(format!("demo-{n}"), platform).operator_alias()
 }
 
-/// The two calls of a start and wait that finds the `n`th host ready, and what is said then.
+/// The root check and the two calls of a start and wait that finds the `n`th host ready, and what is said then.
 fn start_and_wait(n: usize) -> Vec<String> {
     let id = instance(n);
     let ask = format!("aws describe-instances {id}");
-    vec![ask.clone(), ask, format!("progress: Ready: {id}")]
+    vec![
+        ask.clone(),
+        ask.clone(),
+        ask,
+        format!("progress: Ready: {id}"),
+    ]
 }
 
 /// `sync`: the access, then the start and wait, then the connections, with the platform's sync steps, the CLI
@@ -508,7 +523,7 @@ fn a_failed_step_says_which_command_failed_where_and_why() {
 /// for it only once the host runs. (plants sy10, sy13)
 #[test]
 fn a_host_with_no_access_is_not_connected_to() {
-    for (what, asked) in [(Do::Sync, 0), (Do::Bootstrap, 2)] {
+    for (what, asked) in [(Do::Sync, 0), (Do::Bootstrap, 3)] {
         let mut case = Case::new(&[ARM]);
         case.no_access = Some(case.hosts[0].key());
         let ended = case.run(what);
@@ -575,7 +590,7 @@ fn a_lost_connection_names_every_open_step_and_is_made_again() {
             assert_eq!(ended.of("progress: The connection"), [said]);
             assert_eq!(ended.of("access ").len(), 2, "{platform} {what:?}");
             // The host was heard, so it is not started and waited for again.
-            assert_eq!(ended.of("aws ").len(), 2, "{platform} {what:?}");
+            assert_eq!(ended.of("aws ").len(), 3, "{platform} {what:?}");
             let archives = [1, 2].map(|n| case.given(&archive_call(platform, n)));
             assert!(archives[0] == archives[1], "The same bytes");
             if platform == WINDOWS {
@@ -636,7 +651,7 @@ fn a_copy_that_was_cut_is_sent_again() {
     let ended = case.run(Do::Sync);
     ended.assert_good();
     assert_eq!(case.counts(), [1, 1, 2, 2, 1]);
-    assert_eq!(ended.of("aws ").len(), 4);
+    assert_eq!(ended.of("aws ").len(), 5);
     let said = "progress: The connection ended with exit code 1, at the step 'connect'; sync connects again.";
     assert_eq!(ended.of("progress: The connection"), [said]);
 
@@ -792,7 +807,7 @@ fn a_sign_in_lost_between_two_connections_of_a_part_ends_sync_all() {
     // The part's own start and wait, then the one call that AWS refused.
     let id = instance(2);
     let asked = ended.of("aws ");
-    assert_eq!(asked.iter().filter(|l| l.ends_with(&id)).count(), 3);
+    assert_eq!(asked.iter().filter(|l| l.ends_with(&id)).count(), 4);
     assert!(!ended.seen.iter().any(|l| l.contains(&instance(3))));
 }
 

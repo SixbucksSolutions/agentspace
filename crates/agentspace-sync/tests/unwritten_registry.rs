@@ -53,11 +53,19 @@ struct Running;
 impl Aws for Running {
     fn call(&self, call: &Call) -> Result<Value, AwsError> {
         match call.operation {
-            "describe-stacks" => Ok(json!({"Stacks": [{"Outputs": [
-                {"OutputKey": "InstanceId", "OutputValue": INSTANCE}
-            ]}]})),
+            "describe-stacks" => Ok(
+                json!({"Stacks": [{"StackName":call.args.last().unwrap(), "Outputs": [
+                    {"OutputKey": "InstanceId", "OutputValue": INSTANCE}
+                ]}]}),
+            ),
             "describe-instances" => Ok(json!({"Reservations": [{"Instances": [{
                 "InstanceId": INSTANCE, "InstanceType": "c9g.xlarge",
+                "Placement":{"AvailabilityZone":"us-east-2a"},
+                "RootDeviceName":"/dev/sda1","RootDeviceType":"ebs",
+                "BlockDeviceMappings":[{"DeviceName":"/dev/sda1","Ebs":{
+                    "VolumeId":format!("vol-{:017x}", 1), "Status":"attached",
+                    "AttachTime":"2020-01-01T00:00:00Z","DeleteOnTermination":true
+                }}],
                 "State": {"Name": "running"}, "LaunchTime": "2020-01-01T00:00:00+00:00"
             }]}]})),
             other => panic!("No case calls {other}"),
@@ -196,6 +204,8 @@ fn a_folder_that_takes_no_new_file_names_the_registry_the_step_and_the_number() 
     let registry = hosts_path(&case.home());
     let folder = registry.parent().unwrap();
     let before = fs::read(&registry).unwrap();
+    // The boot observation can still be written below the registry folder.
+    fs::create_dir_all(agentspace_hosts::host_dir_keyed(&case.home(), &case.key())).unwrap();
     let _closed = AsBefore::after(folder, |p| p.set_mode(0o555));
     let direct = fs::File::create_new(folder.join("probe"));
     if direct.is_ok() {
