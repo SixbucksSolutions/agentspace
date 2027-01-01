@@ -19,9 +19,9 @@ const UNCERTAIN: Pause = Pause::Held("The host's kept snapshots could not be ver
 pub(super) fn same_launch(saved: &Snapshot, machine: Option<&Machine>) -> bool {
     match (saved.launch.as_deref(), machine) {
         (Some(witness), Some(current)) => witness == current.launch,
-        (None, Some(current)) => current.since.is_some(),
-        (Some(_), None) => false,
-        (None, None) => true,
+        (None, Some(current)) => current.since.is_some_and(|stop| saved.started > stop),
+        (Some(witness), None) => witness == "gone",
+        (None, None) => false,
     }
 }
 
@@ -83,6 +83,18 @@ impl Disk {
             }
             if saved.end > due || (saved.end < due && saved.started >= due) {
                 return Err(Pause::Held("A kept snapshot may belong to a later hold."));
+            }
+            // A delayed instance answer can make an older launch look
+            // current again. Never prune evidence of a later start.
+            if let (Some(witness), Some(current)) = (&saved.launch, machine)
+                && (if witness == "gone" {
+                    saved.started >= kept::aws_time(&current.launch).ok_or(UNCERTAIN)?
+                } else {
+                    kept::aws_instant(witness).ok_or(UNCERTAIN)?
+                        > kept::aws_instant(&current.launch).ok_or(UNCERTAIN)?
+                })
+            {
+                return Err(Pause::Held("A snapshot records a later machine launch."));
             }
             if saved.end == due {
                 if !retain {

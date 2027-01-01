@@ -14,6 +14,7 @@ const INSTANCE: Pause = Pause::Held("The host's machine could not be verified.")
 
 /// The machine is either gone (None) or stopped, with the boot volume
 /// identified separately and the other mappings by volume.
+#[derive(PartialEq, Eq)]
 pub(super) struct Machine {
     pub id: String,
     pub root: String,

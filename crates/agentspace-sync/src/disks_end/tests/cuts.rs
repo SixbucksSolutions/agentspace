@@ -48,7 +48,7 @@ impl World {
     }
 
     pub(super) fn save(&self, call: &Call) -> Value {
-        assert!(self.machine == "stopped");
+        assert!(matches!(self.machine, "stopped" | "terminated"));
         let id = arg(call, "--volume-id");
         let volumes = self.volumes.borrow();
         let disk = volumes
@@ -70,7 +70,14 @@ impl World {
                 disk["Tags"][3]["Value"].as_str().unwrap(),
             ),
             ("agentspace-kept-volume", id),
-            ("agentspace-kept-launch", self.launch),
+            (
+                "agentspace-kept-launch",
+                if self.machine == "terminated" {
+                    "gone"
+                } else {
+                    self.launch
+                },
+            ),
             ("agentspace-kept-end", END_TEXT),
         ] {
             assert!(has(&row, key, value), "Snapshot missing {key}");
@@ -443,6 +450,11 @@ fn a_start_between_passes_invalidates_completed_and_pending_saves() {
         assert!(w.step()["state"] == "waiting");
         assert_eq!(w.snapshots.borrow().len(), 2);
         w.snapshots.get_mut()[1]["State"] = json!("completed");
+        // A subsecond regression also protects the new save.
+        w.launch = "2025-12-31T00:00:00.001Z";
+        assert!(w.step()["state"] == "held");
+        assert_eq!(w.snapshots.borrow().len(), 2);
+        w.launch = "2025-12-31T00:00:00.002Z";
         w.finish();
         assert!(has(
             &w.snapshots.borrow()[0],
@@ -484,4 +496,156 @@ fn a_legacy_save_uses_a_known_stop_and_an_invalid_tag_is_not_a_legacy_save() {
             assert!(w.step()["state"] == "held");
         }
     }
+}
+
+#[test]
+fn legacy_pending_save_before_known_launch_should_resume() {
+    let mut w = World::linux();
+    w.step();
+    let old = &mut w.snapshots.get_mut()[0];
+    old["Tags"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|t| t["Key"] != "agentspace-kept-launch");
+    old["StartTime"] = json!("2026-01-01T00:00:01Z");
+    w.launch = "2026-01-01T00:00:02Z";
+    w.step();
+    assert!(w.volumes.borrow()[0]["State"] == "available");
+    assert_eq!(
+        w.snapshots.borrow().len(),
+        2,
+        "Pre-launch pending legacy save blocks replacement"
+    );
+}
+
+struct RestartAfterRead<'a> {
+    world: &'a World,
+    reads: Cell<usize>,
+}
+
+impl Aws for RestartAfterRead<'_> {
+    fn call(&self, call: &Call) -> Result<Value, AwsError> {
+        let mut answer = self.world.call(call)?;
+        if call.operation == "describe-instances" {
+            if self.reads.get() > 0 {
+                let instance = &mut answer["Reservations"][0]["Instances"][0];
+                instance["State"]["Name"] = json!("running");
+                instance["LaunchTime"] = json!("2026-01-01T00:00:25Z");
+            }
+            self.reads.set(self.reads.get() + 1);
+        }
+        Ok(answer)
+    }
+}
+
+#[test]
+fn restart_during_inventory_must_not_detach_a_running_disk() {
+    let mut w = World::attached(LINUX_ARM64);
+    w.transition = "";
+    w.step();
+    w.snapshots.get_mut()[0]["State"] = json!("completed");
+    w.snapshots.get_mut()[0]["StartTime"] = json!("2026-01-01T00:00:10Z");
+    let restarting = RestartAfterRead {
+        world: &w,
+        reads: Cell::new(0),
+    };
+    let time = |_: &str| Some(NOW);
+    let host = Host {
+        aws: &restarting,
+        ..w.host(&time)
+    };
+    let _ = end(&host, End::Released(END), &names(&[SOURCE]), Mode::Real)
+        .unwrap_or_else(|_| panic!("No report"));
+    assert!(
+        w.volumes.borrow()[0]["State"] == "in-use",
+        "The retained disk was detached without checking for a start during inventory"
+    );
+}
+
+#[test]
+fn changed_launch_through_detach_keeps_the_newer_generation() {
+    for platform in [LINUX_ARM64, "windows/amd64"] {
+        let mut w = World::attached(platform);
+        w.transition = "";
+        w.step();
+        w.snapshots.get_mut()[0]["State"] = json!("completed");
+        w.snapshots.get_mut()[0]["StartTime"] = json!("2026-01-01T00:00:10Z");
+        w.launch = "2026-01-01T00:00:15Z";
+        assert!(w.step()["state"] == "waiting");
+        assert!(w.volumes.borrow()[0]["State"] == "in-use");
+        assert_eq!(w.snapshots.borrow().len(), 2);
+        w.snapshots.get_mut()[1]["State"] = json!("completed");
+        assert!(w.step()["state"] == "waiting");
+        assert!(w.volumes.borrow()[0]["State"] == "available");
+        w.finish();
+        assert!(has(
+            &w.snapshots.borrow()[0],
+            "agentspace-kept-launch",
+            w.launch
+        ));
+    }
+}
+
+// The first pass requests a save on A. After a restart, a second pass
+// observes B stopped and requests its own save. Both completed by pass 3.
+fn two_launches(legacy: bool) -> World {
+    let mut w = World::linux();
+    w.transition = "";
+    assert!(w.step()["state"] == "waiting");
+    let old = &mut w.snapshots.get_mut()[0];
+    old["State"] = json!("completed");
+    old["StartTime"] = json!("2026-01-01T00:00:10Z");
+    if legacy {
+        old["Tags"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|t| t["Key"] != "agentspace-kept-launch");
+    }
+    w.now += 300;
+    w.launch = "2026-01-01T00:00:30Z";
+    assert!(w.step()["state"] == "waiting");
+    assert_eq!(w.snapshots.borrow().len(), 2);
+    w.snapshots.get_mut()[1]["State"] = json!("completed");
+    w
+}
+
+#[test]
+fn a_regressed_stopped_read_must_not_prune_a_newer_launch_and_destroy_the_volume() {
+    let mut w = two_launches(false);
+    let newer = w.launch;
+    w.launch = "2025-12-31T00:00:00+00:00";
+    w.step();
+    let lost = w.volumes.borrow()[0]["State"] == "deleting"
+        && !w
+            .snapshots
+            .borrow()
+            .iter()
+            .any(|row| has(row, "agentspace-kept-launch", newer));
+    assert!(
+        !lost,
+        "Only the older launch survived a regressed instance read"
+    );
+}
+
+#[test]
+fn a_gone_machine_must_not_authorize_a_legacy_save_older_than_a_known_restart() {
+    let mut w = two_launches(true);
+    w.machine = "terminated";
+    assert!(w.step()["state"] == "waiting");
+    assert_eq!(w.snapshots.borrow().len(), 3);
+    assert!(has(
+        &w.snapshots.borrow()[2],
+        "agentspace-kept-launch",
+        "gone"
+    ));
+    let lost = w.volumes.borrow()[0]["State"] == "deleting"
+        && !w
+            .snapshots
+            .borrow()
+            .iter()
+            .any(|row| has(row, "agentspace-kept-launch", w.launch));
+    assert!(
+        !lost,
+        "Only the legacy save from before a known restart survived termination"
+    );
 }

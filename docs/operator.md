@@ -8506,7 +8506,8 @@ For a disk to keep, `ec2 create-snapshot` sets the project, platform and applica
 tags together with `agentspace-kept` (name or capital letter), `agentspace-kept-volume`
 (source volume) and `agentspace-kept-end` (UTC to the second). If the machine exists,
 the request MUST include `agentspace-kept-launch`, the exact EC2 `LaunchTime` from
-the read that showed it stopped. A later read MUST match that launch, even when
+the read that showed it stopped. When the machine is gone, the tag MUST be `gone` and
+only that value is accepted while it is gone. A later read MUST match the launch, even when
 `StateTransitionReason` is empty. After a restart the engine requests another snapshot
 and MUST keep the old one until its replacement is complete. When the stop time is
 available the snapshot MUST also have started later. For a snapshot without the tag

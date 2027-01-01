@@ -41,11 +41,9 @@ fn save(
         .record_host()
         .map(|name| format!("{{Key=agentspace-host,Value={name}}},"))
         .unwrap_or_default();
-    let launch = machine
-        .map(|m| format!("{{Key=agentspace-kept-launch,Value={}}},", m.launch))
-        .unwrap_or_default();
+    let launch = machine.map_or("gone", |m| m.launch.as_str());
     let tags = format!(
-        "ResourceType=snapshot,Tags=[{{Key=agentspace-project,Value={}}},{{Key=agentspace-platform,Value={}}},{owner}{launch}{{Key=agentspace-kept,Value={name}}},{{Key=agentspace-kept-volume,Value={}}},{{Key=agentspace-kept-end,Value={}}}]",
+        "ResourceType=snapshot,Tags=[{{Key=agentspace-project,Value={}}},{{Key=agentspace-platform,Value={}}},{owner}{{Key=agentspace-kept-launch,Value={launch}}},{{Key=agentspace-kept,Value={name}}},{{Key=agentspace-kept-volume,Value={}}},{{Key=agentspace-kept-end,Value={}}}]",
         key.project,
         key.platform,
         volume.id,

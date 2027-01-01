@@ -26,19 +26,26 @@ pub struct Snapshot {
 /// AWS gives UTC with either suffix and sometimes fractions of a second.
 /// A creation in the same whole second as a cutoff is not before it.
 pub fn aws_time(text: &str) -> Option<i64> {
+    Some(aws_instant(text)?.0)
+}
+
+/// EC2 launch times are compared at their full precision. The tuple
+/// keeps whole UTC seconds and nanoseconds in chronological order.
+pub fn aws_instant(text: &str) -> Option<(i64, u32)> {
     let utc = text
         .strip_suffix('Z')
         .or_else(|| text.strip_suffix("+00:00"))?;
-    let seconds = match utc.split_once('.') {
-        None => utc,
+    let (seconds, nanos) = match utc.split_once('.') {
+        None => (utc, 0),
         Some((whole, fraction))
-            if !fraction.is_empty() && fraction.bytes().all(|b| b.is_ascii_digit()) =>
+            if (1..=9).contains(&fraction.len())
+                && fraction.bytes().all(|b| b.is_ascii_digit()) =>
         {
-            whole
+            (whole, format!("{fraction:0<9}").parse().ok()?)
         }
         _ => return None,
     };
-    agentspace_state::parse_time(&format!("{seconds}Z"))
+    Some((agentspace_state::parse_time(&format!("{seconds}Z"))?, nanos))
 }
 
 fn uncertain() -> Failure {
@@ -94,6 +101,7 @@ fn parse(row: &Value, project: &str) -> Option<(HostKey, Snapshot)> {
     let started = aws_time(row["StartTime"].as_str()?)?;
     let launch = tags.get("agentspace-kept-launch").copied();
     if let Some(time) = launch
+        && time != "gone"
         && (time.len() > 64 || aws_time(time)? >= started)
     {
         return None;
