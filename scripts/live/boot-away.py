@@ -12,6 +12,8 @@ Only the keeper MAY run the live check on the laptop, with the key for up to
 The keeper MUST reconcile any reported leftovers. The only command on real
 projects is boot-disk -PutAway -DryRun, last. A partial run (--part NAME),
 including control (plain starts only) or manual (return by hand), ends in No.
+--part real makes no host: it is the whole run's last step alone, for a check whose
+parts passed in several runs of one commit. The architect rules on such a check.
 
 The evidence directory holds skew.json from the same tree's ignored
 boot_disk_skew test, with AGENTSPACE_TEST_PROJECT a v0754- name,
@@ -150,6 +152,18 @@ class Trial(Group):
         machine = self.machine(self.name)
         require(machine["InstanceId"] == self.instance, "Unexpected machine")
         return machine
+
+    def _aws(self, *args: str) -> Any:
+        """A read is asked again. With 16 trials at once the laptop's own AWS CLI fails now and then, before it reaches AWS."""
+        code, out, err = super()._aws(*args)
+        for attempt in range(5):
+            known = "does not exist" in err or "NotFound" in err
+            if code == 0 or known or not args[1].startswith("describe-"):
+                break
+            new.say(new.mask(f"{self.name} {args[1]} asked again: {new.last_line(err, out)}"))
+            time.sleep(2 + 3 * attempt + secrets.randbelow(3))
+            code, out, err = super()._aws(*args)
+        return code, out, err
 
     def ec2(self, verb: str, *args: str) -> Doc:
         code, out, _ = self._aws("ec2", verb, *args)
@@ -332,9 +346,14 @@ class Trial(Group):
     def pass_once(self, action: str) -> None:
         deadline = time.monotonic() + 180
         while True:
-            code, _, err = self.operator_call(action)
+            code, out, err = self.operator_call(action)
             if code == 0:
+                if action in ("-PutAway", "-BringBack"):
+                    new.say(f"{self.name} {action}: {new.last_line(err, out)}")
                 return
+            new.say(f"{self.name} {action} {new.ended(code)}: {new.last_line(err, out)}")
+            if action in ("-PutAway", "-BringBack"):
+                self.look()
             require(
                 code == 1
                 and err.strip()
@@ -343,6 +362,96 @@ class Trial(Group):
                 f"Operator refused {action}",
             )
             time.sleep(2)
+
+    def look(self) -> None:
+        """Show both views of the attachment independently, without changing the trial's inventory."""
+        mapping = None
+        try:
+            machine = self.observe()
+            mapping = root(machine)
+            fields = ("Status", "AttachTime", "DeleteOnTermination")
+            shown = {k: mapping.get(k) for k in fields} if mapping else None
+            new.say(new.mask(f"{self.name} machine {machine['State']['Name']}, root {shown}"))
+        except Exception:  # noqa: BLE001  # The volume view can still explain the refusal.
+            new.say(f"{self.name} machine view unavailable")
+        try:
+            rows = self.inventory("volumes", "tag:agentspace-boot", self.target().target.key)
+            if not rows:
+                new.say(f"{self.name} no tagged boot volumes")
+            # The original has no boot tag until the pass that detaches it.
+            if mapping and not any(row["VolumeId"] == mapping["VolumeId"] for row in rows):
+                try:
+                    rows = [*rows, self.volume(mapping["VolumeId"])]
+                except Exception:  # noqa: BLE001  # A stale mapping must not hide the tagged volumes.
+                    new.say(f"{self.name} mapped volume unavailable")
+            for row in rows:
+                fields = ("State", "AttachTime", "Device", "DeleteOnTermination")
+                links = [{k: a.get(k) for k in fields} for a in row["Attachments"]]
+                keys = (
+                    "State",
+                    "Size",
+                    "VolumeType",
+                    "Iops",
+                    "Throughput",
+                    "Encrypted",
+                    "CreateTime",
+                    "AvailabilityZone",
+                )
+                details = {k: row.get(k) for k in keys}
+                source = "original" if row["VolumeId"] == self.original else "made"
+                ours = bool(self.snapshot_id) and row.get("SnapshotId") == self.snapshot_id
+                new.say(
+                    new.mask(
+                        f"{self.name} volume {source} {details} from a snapshot: {bool(row.get('SnapshotId'))}, "
+                        f"of ours: {ours}, links {links}"
+                    )
+                )
+        except Exception:  # noqa: BLE001  # Keep the operator's refusal even when AWS cannot be read.
+            new.say(f"{self.name} volume view unavailable")
+
+    def timed_lookup(self) -> None:
+        """Measure just the extra EC2 read in boot_return::present on a normal machine."""
+        item = self.verified()
+        began = time.monotonic()
+        reply = self.ec2(
+            "describe-instances",
+            "--no-paginate",
+            "--instance-ids",
+            self.instance,
+            "--filters",
+            f"Name=tag:aws:cloudformation:stack-name,Values={item.stack}",
+        )
+        elapsed = time.monotonic() - began
+        machines = [m for r in reply["Reservations"] for m in r["Instances"]]
+        require(
+            reply.get("NextToken") is None and len(machines) == 1 and machines[0]["InstanceId"] == self.instance,
+            "Extra read did not return exactly the expected machine",
+        )
+        new.say(f"{self.name} extra describe-instances read in {elapsed:.3f} s, exactly one machine")
+
+    def log_tails(self) -> list[str]:
+        """Capture the private logs before retirement can remove the host folder."""
+        lines: list[str] = []
+        try:
+            item = self.target()
+            require(self.state == self.home / ".agentspace", "Wrong private state")
+            paths = (
+                self.state / "release.log",
+                self.state / "attention.log",
+                self.state / "hosts" / item.target.key / "provision.log",
+            )
+            for path in paths:
+                try:
+                    if not path.resolve().is_relative_to(self.home.resolve()):
+                        continue
+                    text = path.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                for line in new.mask(text).splitlines()[-8:]:
+                    lines.append(f"{self.name} {path.name} — {line[:500]}")
+        except Exception:  # noqa: BLE001  # Missing reservation or unreadable evidence must not prevent cleanup.
+            lines.append(f"{self.name} private logs unavailable")
+        return lines
 
     def saved(self) -> Doc:
         item = self.target()
@@ -875,6 +984,8 @@ def run_part(t: Trial) -> None:
     plain = control(t, expected) if t.part in ("manual", "control", "round") else None
     if t.part == "control":
         return
+    if t.part == "round":
+        t.timed_lookup()
     before = t.observe()["InstanceType"]
     data = None
     if t.part == "refuse":
@@ -952,13 +1063,21 @@ def real(programs: Path) -> None:
 
 def trial(work: lab.Lab, system: str, part: str) -> bool:
     t = Trial(work, system, part)
+    passed = False
+    cleaned = False
     try:
         passed = disk.one(t.name, lambda: run_part(t))
     finally:
-        left = t.close()
-        if left:
-            new.say(f"Keeper cleanup needed for {t.name} in {t.project}")
-    return bool(passed and not left)
+        tails = t.log_tails()
+        try:
+            cleaned = not t.close()
+        finally:
+            if not passed or not cleaned:
+                for line in tails:
+                    new.say(line)
+            if not cleaned:
+                new.say(f"Keeper cleanup needed for {t.name} in {t.project}")
+    return passed and cleaned
 
 
 def jobs(part: str | None, system: str | None) -> list[tuple[str, str]]:
@@ -968,6 +1087,8 @@ def jobs(part: str | None, system: str | None) -> list[tuple[str, str]]:
 
 def check(work: lab.Lab, selected: list[tuple[str, str]], evidence: Path | None) -> bool:
     programs = work.builds.bin(work.commit)
+    if selected == [("real", "real")]:
+        return bool(disk.one("Real hosts", lambda: real(programs)))
     if not selected or any(part != "control" for _, part in selected):
         code, out, err = new.run([programs / "agentspace-operator.exe", "boot-disk", "--help"], seconds=30)
         require(
@@ -1009,15 +1130,15 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--commit")
     parser.add_argument("--confirm")
-    parser.add_argument("--part", choices=sorted({"manual", "control", *(p for _, p in JOBS)}))
+    parser.add_argument("--part", choices=sorted({"manual", "control", "real", *(p for _, p in JOBS)}))
     parser.add_argument("--system", choices=tuple(SYSTEMS))
     parser.add_argument("--evidence", type=Path)
     args = parser.parse_args()
-    selected = jobs(args.part, args.system)
+    selected = [("real", "real")] if args.part == "real" else jobs(args.part, args.system)
     if args.dry_run:
-        for system, part in selected:
+        for system, part in selected if args.part != "real" else []:
             new.say(f"Would make and retire a fresh v0754 project for {system} {part}")
-        if not args.system and not args.part:
+        if args.part == "real" or (not args.system and not args.part):
             new.say("Would check every real host by boot-disk -PutAway -DryRun last")
         new.say("Plan only. No live result.")
         return 0
