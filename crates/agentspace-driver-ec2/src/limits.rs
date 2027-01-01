@@ -13,6 +13,7 @@ use crate::SIZES;
 use crate::text::failure;
 
 pub use agentspace_driver_api::DataDisk;
+pub mod boot;
 pub mod kept;
 
 /// Capture before reading the fleet and compare at placement. A sibling's grow can

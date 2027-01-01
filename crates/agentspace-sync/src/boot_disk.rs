@@ -56,30 +56,156 @@ pub enum State {
 const UNKNOWN: &str = "The boot disk could not be verified.";
 
 /// Takes at most one step. A manual request skips only the delay.
-pub fn put_away(host: &Host<'_>, _by_hand: bool) -> Step {
-    if stack::complete(host).is_err() {
-        return Step::Held(UNKNOWN);
-    }
-    Step::Held(UNKNOWN)
+pub fn put_away(host: &Host<'_>, by_hand: bool) -> Step {
+    put::run(host, by_hand, false, true)
 }
 
 /// The same decision without writing files, tags or resources.
-pub fn preview(_host: &Host<'_>, _by_hand: bool) -> Step {
-    Step::Held(UNKNOWN)
+pub fn preview(host: &Host<'_>, by_hand: bool) -> Step {
+    put::run(host, by_hand, true, true)
+}
+
+fn log(host: &Host<'_>, state: &str, gib: i64) {
+    agentspace_driver_ec2::append_host_line(
+        host.state_dir,
+        host.key,
+        &format!("boot-disk {state} gib={gib}"),
+    );
 }
 
 /// Returns once the root is present and any attachment by us is verified.
-pub fn bring_back(_host: &Host<'_>) -> Result<Back, Failure> {
-    Err(crate::step_failed(
-        "agentspace: The boot disk could not be verified.",
-    ))
+/// Invalidate the stopped observation even if the attempt fails (J5).
+pub fn bring_back(host: &Host<'_>) -> Result<Back, Failure> {
+    if !host.key.is_valid() || !note::save(host, None, "returning") {
+        return Err(fail("The boot disk observation could not be reset."));
+    }
+    let back = restore::back(host)?;
+    if back != Back::WasThere {
+        let gib = match back {
+            Back::Restored { gib } => gib,
+            _ => {
+                let machine = inspect(host)?;
+                let root = machine.root.as_ref().ok_or_else(|| fail(UNKNOWN))?;
+                put::attached(host, &machine, root).map_err(fail)?.size
+            }
+        };
+        log(host, "back", gib);
+    }
+    if !note::save(host, None, "back") {
+        return Err(fail("The boot disk return could not be recorded."));
+    }
+    Ok(back)
 }
 
-pub fn read(_host: &Host<'_>) -> State {
+pub fn read(host: &Host<'_>) -> State {
+    let Ok(machine) = inspect(host) else {
+        return State::Held(UNKNOWN);
+    };
+    if let Some(root) = machine.root {
+        return if root.status == "attached" {
+            State::Present
+        } else {
+            State::Held(UNKNOWN)
+        };
+    }
+    if machine.state == "stopped"
+        && let Ok(items) = inventory(host)
+        && let Ok(Some(saved)) = put::selected(&items, &machine)
+        && saved.state == "completed"
+        && let Ok(gib) = put::usage(saved)
+    {
+        return State::Away {
+            gib,
+            of: saved.size,
+            since: saved.started.0,
+        };
+    }
     State::Held(UNKNOWN)
 }
 
 /// Whether a successful run and initialization allowed deletion (J15).
-pub fn cleanup(_host: &Host<'_>, _last_success: i64) -> Result<bool, Failure> {
-    Ok(false)
+/// The caller supplies the last successful run's UTC end second.
+pub fn cleanup(host: &Host<'_>, last_success: i64) -> Result<bool, Failure> {
+    let machine = inspect(host)?;
+    let Some(root) = &machine.root else {
+        return Ok(false);
+    };
+    if root.status != "attached"
+        || !root.delete_on_termination
+        || last_success <= root.attached.0
+        || last_success > host.now
+    {
+        return Ok(false);
+    }
+    let disk = put::attached(host, &machine, root).map_err(fail)?;
+    if disk.machine.as_ref() != Some(&machine.id) || disk.snapshot.is_empty() {
+        return Ok(false);
+    }
+    let items = inventory(host)?;
+    let Some(saved) = items.iter().find(|s| s.id == disk.snapshot) else {
+        return Ok(false);
+    };
+    if saved.machine != machine.id
+        || saved.state != "completed"
+        || saved.size > disk.size
+        || saved.started.0 >= root.attached.0
+        || !initialized(host, &disk.id)?
+    {
+        return Ok(false);
+    }
+    if inspect(host)? != machine
+        || put::attached(host, &machine, root).map_err(fail)? != disk
+        || !inventory(host)?.contains(saved)
+    {
+        return Err(fail(UNKNOWN));
+    }
+    put::change(host, "delete-snapshot", &["--snapshot-id", &saved.id])?;
+    Ok(true)
+}
+
+fn initialized(host: &Host<'_>, id: &str) -> Result<bool, Failure> {
+    let answer = inspect::get(host, "describe-volume-status", &["--volume-ids", id])?;
+    let Some([one]) = answer["VolumeStatuses"].as_array().map(Vec::as_slice) else {
+        return Err(fail(UNKNOWN));
+    };
+    if one["VolumeId"] != id {
+        return Err(fail(UNKNOWN));
+    }
+    let Some(details) = one["VolumeStatus"]["Details"].as_array() else {
+        return Ok(false);
+    };
+    let mut state = details
+        .iter()
+        .filter(|v| v["Name"] == "initialization-state");
+    Ok(state.next().is_some_and(|v| v["Status"] == "completed")
+        && state.next().is_none()
+        && one["InitializationStatusDetails"]["Progress"] == 100)
+}
+
+mod inspect;
+mod note;
+mod put;
+mod restore;
+#[cfg(test)]
+mod tests;
+
+use agentspace_driver_ec2::limits::boot::{self, Snapshot};
+use inspect::{Machine, Mapping, Volume, children, inspect, volume};
+use serde_json::{Value, json};
+
+fn fail(why: &'static str) -> Failure {
+    crate::step_failed(&format!("agentspace: {why}"))
+}
+
+fn inventory(host: &Host<'_>) -> Result<Vec<Snapshot>, Failure> {
+    boot::read(host.aws, host.region, host.key)
+}
+
+/// A caller making a new stack checks for boot snapshots first (J12).
+pub fn has_snapshot(aws: &dyn Aws, key: &HostKey, region: &str) -> Result<bool, Failure> {
+    boot::read(aws, region, key).map(|items| !items.is_empty())
+}
+
+fn tags(host: &Host<'_>, machine: &str) -> Value {
+    json!([{"Key":"agentspace-boot","Value":host.key.host_name()},{"Key":"agentspace-boot-machine","Value":machine}])
 }

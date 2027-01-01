@@ -42,11 +42,7 @@ fn stack_answer(aws: &dyn Aws, region: &str, stack: &str) -> Result<Option<Value
 
 fn instance(value: &Value) -> Result<String, Failure> {
     let id = value.as_str().ok_or_else(uncertain)?;
-    if !id.strip_prefix("i-").is_some_and(|s| {
-        matches!(s.len(), 8 | 17)
-            && s.bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-    }) {
+    if !agentspace_driver_ec2::limits::boot::valid_id(id, "i-") {
         return Err(uncertain());
     }
     Ok(id.into())

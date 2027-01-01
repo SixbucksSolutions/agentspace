@@ -1,0 +1,299 @@
+//! Return to the stopped machine, independently of its stack (D268 J9, J10).
+//! An interrupted creation is identified by its snapshot. An interrupted
+//! attachment is identified by the mapping at the machine's root device.
+
+use std::time::Duration;
+
+use agentspace_driver_ec2::limits::boot::valid_id;
+use agentspace_operator_api::{AwsError, Call, Output};
+use serde_json::json;
+
+use super::{
+    Back, Failure, Host, Machine, Mapping, Snapshot, Volume, children, fail, inspect, inventory,
+    tags, volume,
+};
+
+const CHANGED: &str = "The machine or its boot disk changed during the return.";
+const DOUBT: &str = "The boot disk and its snapshot could not be verified.";
+const SETTING: &str = "The boot disk's DeleteOnTermination setting could not be verified.";
+
+pub(super) fn pause() {
+    if !cfg!(test) {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+fn wait<T>(
+    reason: &'static str,
+    mut look: impl FnMut() -> Result<Option<T>, Failure>,
+) -> Result<T, Failure> {
+    for _ in 0..60 {
+        if let Some(found) = look()? {
+            return Ok(found);
+        }
+        pause();
+    }
+    Err(fail(reason))
+}
+
+pub(super) fn back(host: &Host<'_>) -> Result<Back, Failure> {
+    let machine = inspect(host)?;
+    if let Some(root) = &machine.root {
+        if root.status == "attached" && root.delete_on_termination {
+            return Ok(Back::WasThere);
+        }
+        // A cut between attachment and the attribute change leaves a root
+        // mapping. Only a boot volume of ours may have its setting changed.
+        if machine.state != "stopped" || !matches!(root.status.as_str(), "attaching" | "attached") {
+            return Err(fail("The boot disk is changing."));
+        }
+        finish(host, &machine, &root.id, None)?;
+        return Ok(Back::WasThere);
+    }
+    if machine.state != "stopped" {
+        return Err(fail("The machine is not stopped."));
+    }
+    let saved = current(host, &machine)?;
+    let id = match candidate(host, &machine, &saved)? {
+        Some(disk) => disk.id,
+        None => create(host, &machine, &saved)?,
+    };
+
+    // A fresh inventory binds even a lost or delayed CreateVolume answer
+    // to the sole volume AWS shows for this generation. Never switch IDs.
+    wait("The boot volume did not become available.", || {
+        let Some(disk) = candidate(host, &machine, &saved)? else {
+            return Ok(None);
+        };
+        if disk.id != id || !disk.attachments.is_empty() {
+            return Err(fail(CHANGED));
+        }
+        match disk.state.as_str() {
+            "creating" => Ok(None),
+            "available" => Ok(Some(())),
+            _ => Err(fail("The boot volume is not available.")),
+        }
+    })?;
+    if current(host, &machine)? != saved {
+        return Err(fail(CHANGED));
+    }
+    attach(host, &machine, &id, saved.size)?;
+    if id == saved.source {
+        Ok(Back::Attached)
+    } else {
+        Ok(Back::Restored { gib: saved.size })
+    }
+}
+
+fn current(host: &Host<'_>, machine: &Machine) -> Result<Snapshot, Failure> {
+    let mut matching = inventory(host)?
+        .into_iter()
+        .filter(|s| s.machine == machine.id && s.launch == machine.launch);
+    let saved = matching.next().ok_or_else(|| fail(DOUBT))?;
+    if matching.next().is_some() || saved.state != "completed" {
+        return Err(fail(DOUBT));
+    }
+    Ok(saved)
+}
+
+fn belongs(disk: &Volume, machine: &Machine) -> bool {
+    disk.machine.as_deref() == Some(machine.id.as_str())
+        && disk.zone == machine.zone
+        && disk.standard
+}
+
+fn candidate(
+    host: &Host<'_>,
+    machine: &Machine,
+    saved: &Snapshot,
+) -> Result<Option<Volume>, Failure> {
+    let source = volume(host, &saved.source)?;
+    let mut copies = children(host, &saved.id)?.into_iter();
+    let disk = match (source, copies.next()) {
+        (None, None) => return Ok(None),
+        (Some(original), None) if original.id == saved.source => original,
+        (None, Some(copy)) if copies.next().is_none() && copy.snapshot == saved.id => copy,
+        _ => return Err(fail(DOUBT)),
+    };
+    if !belongs(&disk, machine) || disk.size != saved.size {
+        return Err(fail(DOUBT));
+    }
+    Ok(Some(disk))
+}
+
+/// A separate token for each rate, stable through lost answers and retries.
+/// A transport error is no evidence that AWS refused the first request.
+fn create(host: &Host<'_>, machine: &Machine, saved: &Snapshot) -> Result<String, Failure> {
+    let size = saved.size.to_string();
+    let spec = json!([{"ResourceType":"volume","Tags":tags(host, &machine.id)}]).to_string();
+    for rate in ["300", "default"] {
+        if rate == "default"
+            && (current(host, machine)? != *saved || candidate(host, machine, saved)?.is_some())
+        {
+            return Err(fail(CHANGED));
+        }
+        if inspect(host)? != *machine {
+            return Err(fail(CHANGED));
+        }
+        let token = crate::fingerprint::sha256_hex(format!("boot:{}:{rate}", saved.id).as_bytes());
+        let mut args = vec![
+            "--availability-zone",
+            &machine.zone,
+            "--volume-type",
+            "gp3",
+            "--size",
+            &size,
+            "--iops",
+            "3000",
+            "--throughput",
+            "125",
+            "--encrypted",
+            "--snapshot-id",
+            &saved.id,
+            "--tag-specifications",
+            &spec,
+            "--client-token",
+            &token,
+        ];
+        if rate != "default" {
+            args.extend(["--volume-initialization-rate", rate]);
+        }
+        match host.aws.call(&Call {
+            region: host.region,
+            service: "ec2",
+            operation: "create-volume",
+            args: &args,
+            output: Output::Json,
+        }) {
+            Ok(answer) => {
+                // Used only for comparison with a validated inventory ID.
+                return answer["VolumeId"]
+                    .as_str()
+                    .filter(|id| valid_id(id, "vol-") && *id != saved.source)
+                    .map(str::to_owned)
+                    .ok_or_else(|| fail(DOUBT));
+            }
+            Err(AwsError::Failed(text)) if rate != "default" && rate_refused(&text) => (),
+            Err(_) => break,
+        }
+    }
+    Err(fail("The boot volume could not be made from its snapshot."))
+}
+
+fn rate_refused(text: &str) -> bool {
+    let Some((code, reason)) = text.split_once(") when calling the CreateVolume operation") else {
+        return false;
+    };
+    let reason = reason.to_ascii_lowercase();
+    code.contains("VolumeInitializationRate")
+        || reason.contains("volume initialization rate")
+        || reason.contains("volumeinitializationrate")
+        || reason.contains("volume-initialization-rate")
+}
+
+/// If the launch changed during detach, the only safe disk is the exact
+/// source identified immediately before that detach, never its snapshot.
+pub(super) fn rescue(host: &Host<'_>, machine: &Machine, source: &Volume) -> Result<(), Failure> {
+    let disk = volume(host, &source.id)?.ok_or_else(|| fail(CHANGED))?;
+    if !belongs(&disk, machine)
+        || disk.id != source.id
+        || disk.size != source.size
+        || !disk.attachments.is_empty()
+        || disk.state != "available"
+    {
+        return Err(fail(CHANGED));
+    }
+    attach(host, machine, &disk.id, disk.size)
+}
+
+fn attach(host: &Host<'_>, machine: &Machine, id: &str, size: i64) -> Result<(), Failure> {
+    if machine.state != "stopped" || machine.root.is_some() || inspect(host)? != *machine {
+        return Err(fail(CHANGED));
+    }
+    host.aws
+        .call(&Call {
+            region: host.region,
+            service: "ec2",
+            operation: "attach-volume",
+            args: &[
+                "--volume-id",
+                id,
+                "--instance-id",
+                &machine.id,
+                "--device",
+                &machine.root_name,
+            ],
+            output: Output::Checked,
+        })
+        .map_err(|_| fail("The boot volume could not be attached."))?;
+    finish(host, machine, id, Some(size))
+}
+
+/// Wait for the same attachment, not just any mapping at the root name.
+fn attached(host: &Host<'_>, machine: &Machine, id: &str) -> Result<Option<Mapping>, Failure> {
+    let now = inspect(host)?;
+    if now.state != "stopped"
+        || now.id != machine.id
+        || now.launch != machine.launch
+        || now.root_name != machine.root_name
+        || now.zone != machine.zone
+    {
+        return Err(fail(CHANGED));
+    }
+    match now.root {
+        None => Ok(None),
+        Some(root) if root.id != id => Err(fail(CHANGED)),
+        Some(root) if root.status == "attached" => Ok(Some(root)),
+        Some(root) if root.status == "attaching" => Ok(None),
+        Some(_) => Err(fail(CHANGED)),
+    }
+}
+
+fn finish(host: &Host<'_>, machine: &Machine, id: &str, size: Option<i64>) -> Result<(), Failure> {
+    let root = wait("The boot volume did not finish attaching.", || {
+        attached(host, machine, id)
+    })?;
+    let disk = volume(host, id)?.ok_or_else(|| fail(CHANGED))?;
+    let [link] = disk.attachments.as_slice() else {
+        return Err(fail(CHANGED));
+    };
+    if !belongs(&disk, machine)
+        || disk.id != id
+        || size.is_some_and(|expected| disk.size != expected)
+        || disk.state != "in-use"
+        || link.machine != machine.id
+        || link.device != machine.root_name
+        || link.status != "attached"
+        || link.attached != root.attached
+    {
+        return Err(fail(CHANGED));
+    }
+    if root.delete_on_termination {
+        return Ok(());
+    }
+    let change = json!([{"DeviceName":machine.root_name, "Ebs":{"DeleteOnTermination":true}}]);
+    if attached(host, machine, id)?.as_ref() != Some(&root) {
+        return Err(fail(CHANGED));
+    }
+    host.aws
+        .call(&Call {
+            region: host.region,
+            service: "ec2",
+            operation: "modify-instance-attribute",
+            args: &[
+                "--instance-id",
+                &machine.id,
+                "--block-device-mappings",
+                &change.to_string(),
+            ],
+            output: Output::Checked,
+        })
+        .map_err(|_| fail(SETTING))?;
+    wait(SETTING, || {
+        let seen = attached(host, machine, id)?.ok_or_else(|| fail(CHANGED))?;
+        if seen.attached != root.attached {
+            return Err(fail(CHANGED));
+        }
+        Ok(seen.delete_on_termination.then_some(()))
+    })
+}

@@ -1,0 +1,237 @@
+//! J5, J7, J8. Every refusal has a positive control in the round trip.
+use super::*;
+use crate::boot_disk::{State, preview};
+
+#[test]
+fn a_day_begins_on_the_first_stopped_read_and_restarts_on_a_changed_launch() {
+    let mut w = World::linux();
+    assert!(matches!(w.put(false), Step::Nothing(_)));
+    w.advance(DAY - 1);
+    assert!(matches!(w.put(false), Step::Nothing(_)));
+    assert_eq!(w.changes.get(), 0);
+    w.relaunch();
+    assert!(matches!(w.put(false), Step::Nothing(_)));
+    w.advance(DAY - 1);
+    assert!(matches!(w.put(false), Step::Nothing(_)));
+    assert_eq!(w.changes.get(), 0);
+    w.advance(1);
+    assert!(matches!(w.put(false), Step::Saving));
+    assert_eq!(w.count("create-snapshot"), 1);
+}
+
+#[test]
+fn an_attempt_to_start_or_a_lost_observation_begins_a_new_day() {
+    for why in ["attempt", "missing", "unreadable"] {
+        let mut w = World::linux();
+        w.put(false);
+        w.advance(DAY);
+        match why {
+            "attempt" => assert_eq!(w.back().unwrap(), Back::WasThere),
+            "missing" => fs::remove_file(w.report()).unwrap(),
+            _ => fs::write(w.report(), b"{").unwrap(),
+        }
+        assert!(matches!(w.put(false), Step::Nothing(_)));
+        assert_eq!(w.changes.get(), 0);
+        w.advance(DAY);
+        assert!(matches!(w.put(false), Step::Saving));
+    }
+}
+
+#[test]
+fn status_and_preview_never_start_the_clock_or_change_aws() {
+    let w = World::linux();
+    assert!(!w.report().exists());
+    assert!(matches!(read(&w.host()), State::Present));
+    assert!(matches!(preview(&w.host(), false), Step::Nothing(_)));
+    assert!(matches!(preview(&w.host(), true), Step::Saving));
+    assert!(!w.report().exists());
+    assert_eq!(w.changes.get(), 0);
+    w.save();
+    let before = w.changes.get();
+    let bytes = fs::read(w.report()).unwrap();
+    let _ = preview(&w.host(), true);
+    let _ = read(&w.host());
+    assert!(fs::read(w.report()).unwrap() == bytes);
+    assert_eq!(w.changes.get(), before);
+}
+
+#[test]
+fn every_put_step_even_by_hand_needs_two_clocks_and_a_complete_matching_stack() {
+    for stage in 0..3 {
+        for fault in [
+            "no time",
+            "ahead",
+            "behind",
+            "changing",
+            "wrong machine",
+            "not stopped",
+        ] {
+            let mut w = World::linux();
+            match stage {
+                1 => w.save(),
+                2 => w.detach(),
+                _ => (),
+            }
+            match fault {
+                "no time" => w.clock = Box::new(|_| None),
+                "ahead" => w.clock = Box::new(|_| Some(NOW + 301)),
+                "behind" => w.clock = Box::new(|_| Some(NOW - 301)),
+                "changing" => w.stack_state = "UPDATE_IN_PROGRESS",
+                "wrong machine" => w.stack_machine = OTHER,
+                _ => w.machine = "pending".into(),
+            }
+            w.protected();
+        }
+    }
+    for diff in [-300, 300] {
+        let mut w = World::linux();
+        w.clock = Box::new(move |_| Some(NOW + diff));
+        assert!(matches!(w.put(true), Step::Saving));
+    }
+}
+
+#[test]
+fn a_missing_name_duplicate_mapping_or_incomplete_inventory_proves_nothing() {
+    for fault in [
+        "no device",
+        "duplicate",
+        "describe-instances",
+        "describe-volumes",
+        "describe-snapshots",
+    ] {
+        let mut w = World::linux();
+        match fault {
+            "no device" => w.device = "",
+            "duplicate" => {
+                let mut disk = w.root().unwrap();
+                disk["VolumeId"] = json!(SECOND);
+                disk["Attachments"][0]["VolumeId"] = json!(SECOND);
+                w.volumes.get_mut().push(disk);
+            }
+            _ => w.truncated = Some(fault),
+        }
+        w.protected();
+    }
+}
+
+#[test]
+fn a_pending_snapshot_leaves_the_root_in_place_even_if_a_lease_returns() {
+    let w = World::linux();
+    w.save();
+    w.snapshots.borrow_mut()[0]["State"] = json!("pending");
+    let before = w.changes.get();
+    assert!(matches!(w.put(true), Step::Saving | Step::Waiting(_)));
+    assert_eq!(w.back().unwrap(), Back::WasThere);
+    assert_eq!(w.changes.get(), before);
+    assert_eq!(w.count("create-snapshot"), 1);
+    w.ready();
+}
+
+#[test]
+fn snapshot_size_must_match_the_source_before_detach_and_delete() {
+    for detached in [false, true] {
+        let mut w = World::linux();
+        if detached {
+            w.detach();
+        } else {
+            w.save();
+        }
+        w.snapshots.get_mut()[0]["VolumeSize"] = json!(11);
+        for _ in 0..3 {
+            w.put(true);
+        }
+        assert_eq!(w.count("delete-volume"), 0);
+        assert_eq!(w.count("detach-volume"), usize::from(detached));
+        assert_eq!(w.volumes.borrow().len(), 1);
+    }
+}
+
+#[test]
+fn no_detach_for_a_duplicate_stale_or_foreign_snapshot() {
+    for fault in ["duplicate", "source", "time", "tag", "data"] {
+        let mut w = World::linux();
+        w.save();
+        let snapshot = &mut w.snapshots.get_mut()[0];
+        match fault {
+            "duplicate" => {
+                let mut extra = snapshot.clone();
+                extra["SnapshotId"] = json!(w.fresh("snap"));
+                w.snapshots.get_mut().push(extra);
+            }
+            "source" => snapshot["VolumeId"] = json!(SECOND),
+            "time" => snapshot["StartTime"] = json!(format_time(NOW - 2 * DAY)),
+            "tag" => {
+                let tag = snapshot["Tags"][0].clone();
+                snapshot["Tags"].as_array_mut().unwrap().push(tag);
+            }
+            _ => snapshot["Tags"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"Key":"agentspace-project","Value":PROJECT})),
+        }
+        w.put(true);
+        assert_eq!(w.count("detach-volume"), 0);
+        assert!(w.root().is_some());
+    }
+}
+
+#[test]
+fn every_older_snapshot_must_read_as_gone_before_detach() {
+    let mut w = World::linux();
+    w.save();
+    w.relaunch();
+    w.save();
+    assert_eq!(w.snapshots.borrow().len(), 2);
+    w.keep_old = true;
+    for _ in 0..3 {
+        w.put(true);
+    }
+    assert!(w.count("delete-snapshot") > 0);
+    assert_eq!(w.count("detach-volume"), 0);
+    assert!(w.root().is_some());
+    w.keep_old = false;
+    w.away();
+    assert_eq!(
+        w.snapshots.borrow()[0]["Generation"].as_u64(),
+        Some(w.generation)
+    );
+}
+
+#[test]
+fn a_launch_change_across_detach_reattaches_the_source_and_holds() {
+    let mut w = World::linux();
+    w.save();
+    w.change_on_detach = Some("2026-01-01T00:00:01Z");
+    for _ in 0..4 {
+        let step = w.put(true);
+        if w.count("detach-volume") != 0 {
+            assert!(matches!(step, Step::Held(_)));
+            assert_eq!(w.count("attach-volume"), 1);
+            w.ready();
+            assert_eq!(w.count("delete-volume"), 0);
+            return;
+        }
+    }
+    panic!("No detach to exercise the launch check");
+}
+
+#[test]
+fn the_detached_source_must_still_be_available_unattached_and_owned() {
+    for fault in ["in use", "attached", "foreign machine", "foreign host"] {
+        let mut w = World::linux();
+        w.detach();
+        let source = &mut w.volumes.get_mut()[0];
+        match fault {
+            "in use" => source["State"] = json!("in-use"),
+            "attached" => {
+                source["Attachments"] =
+                    json!([{"InstanceId":OTHER,"Device":"/dev/sdf","State":"attached"}])
+            }
+            "foreign machine" => retag(source, MACHINE, OTHER),
+            _ => retag(source, BOOT, "other"),
+        }
+        w.put(true);
+        assert_eq!(w.count("delete-volume"), 0);
+        assert_eq!(w.volumes.borrow().len(), 1);
+    }
+}
