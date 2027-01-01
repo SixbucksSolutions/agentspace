@@ -10,6 +10,9 @@ use super::*;
 use crate::disks::{Asked, HostDisks};
 use crate::disks_end::bring_back;
 
+#[path = "arrivals.rs"]
+mod arrivals;
+
 #[derive(Default)]
 struct Local {
     elapsed: Cell<Duration>,

@@ -158,7 +158,11 @@ impl Remote for Rig {
 
 impl Aws for Rig {
     fn call(&self, call: &Call) -> Result<Value, AwsError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
+        assert!(self.calls.fetch_add(1, Ordering::SeqCst) < 64);
+        assert!(
+            self.state().join("leases.lock").is_file(),
+            "AWS was called without a lease lock file"
+        );
         assert!(run_is_running_keyed(self.home.path(), &self.key).unwrap());
         // The same open fails on Windows if the command still holds leases.lock.
         // On Unix the advisory lock needs a separate try.
@@ -256,26 +260,26 @@ fn a_live_lease_at_the_first_read_prevents_both_the_stop_and_the_end() {
 }
 
 #[test]
-fn an_unreadable_file_or_lock_leaves_the_entire_host_alone() {
-    for bad_lock in [false, true] {
-        let rig = Rig::new(Scenario::Stopped);
-        if bad_lock {
-            fs::create_dir(rig.state().join("leases.lock")).unwrap();
-        } else {
-            let path = rig.state().join("leases.json");
-            let mut bytes = fs::read(&path).unwrap();
-            bytes.pop();
-            fs::write(path, bytes).unwrap();
-        }
-        let (exit, err) = rig.run(COMMAND);
-        assert_eq!(exit, 1);
-        if bad_lock {
-            assert!(err.starts_with("Nothing was ended: "));
-        } else {
-            assert!(err.trim_end() == "Nothing was ended: the lease file could not be read whole.");
-        }
-        rig.no_calls();
-    }
+fn an_unreadable_file_leaves_the_entire_host_alone() {
+    let rig = Rig::new(Scenario::Stopped);
+    let path = rig.state().join("leases.json");
+    let mut bytes = fs::read(&path).unwrap();
+    bytes.pop();
+    fs::write(path, bytes).unwrap();
+    let (exit, err) = rig.run(COMMAND);
+    assert_eq!(exit, 1);
+    assert!(err.trim_end() == "Nothing was ended: the lease file could not be read whole.");
+    rig.no_calls();
+}
+
+#[test]
+fn an_unreadable_lock_leaves_the_entire_host_alone() {
+    let rig = Rig::new(Scenario::Stopped);
+    fs::create_dir(rig.state().join("leases.lock")).unwrap();
+    let (exit, err) = rig.run(COMMAND);
+    assert_eq!(exit, 1);
+    assert!(err.starts_with("Nothing was ended: "));
+    rig.no_calls();
 }
 
 #[test]

@@ -168,16 +168,24 @@ pub(crate) fn end_target<'a>(
 fn end(parts: &Parts, host: &HostRef, dry_run: bool) -> Result<(), Failure> {
     let home = &parts.ctx.home;
     let key = &host.key;
+    let busy =
+        || fail("Nothing was ended: the host's provisioning lock is busy or unreadable.".into());
     let _lock = if dry_run {
-        agentspace_hosts::existing_run_lock_keyed(home, key).map_err(|_| {
-            fail(format!(
-                "agentspace: Cannot check the disks of '{}'. Its provisioning lock is busy or unreadable.",
-                key.host_name()
-            ))
-        })?
+        agentspace_hosts::existing_run_lock_keyed(home, key).map_err(|_| busy())?
     } else {
-        Some(take_run_lock(home, key, "no disk was changed")?)
+        Some(
+            agentspace_hosts::try_run_lock_keyed(home, key)
+                .map_err(|_| busy())?
+                .ok_or_else(busy)?,
+        )
     };
+    let current =
+        crate::cache::read_registry(home).and_then(|hosts| crate::commands::resolve(&hosts, key));
+    if current.as_ref().ok() != Some(host) {
+        return Err(fail(
+            "Nothing was ended: the host record changed or could not be read.".into(),
+        ));
+    }
     let state_dir = parts.reach.lease_state_dir(parts.ctx);
     let clock = |region: &str| disks_end::ec2_time(region, &parts.ctx.system_root);
     let target = end_target(parts, host, &state_dir, &clock);

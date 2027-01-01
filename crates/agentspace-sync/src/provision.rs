@@ -987,15 +987,34 @@ impl Placement {
 /// An ordinary request for a larger disk can be met in the return
 /// itself. A copy request is a separate creation, never a resize of a
 /// kept disk. No lease lock crosses a call to AWS or the host.
-fn restore_kept(ctx: &Context, env: Env<'_>, on: &lease_disks::On<'_>) -> Result<(), Failure> {
+fn restore_kept(
+    ctx: &Context,
+    env: Env<'_>,
+    on: &lease_disks::On<'_>,
+    plain_only: bool,
+) -> Result<lease_disks::Progress, Failure> {
+    let Some(keep) = on.tools.restore else {
+        return Ok(lease_disks::Progress::default());
+    };
+    let record = host_after_deploy(&full_home(ctx), on.key)?;
     let state_dir = state_dir_for(ctx, env)?;
     let leases = {
         let _lock = take_lease_lock(&state_dir)?;
         read_leases(&state_dir)?
     };
+    // As in the driver's placement pass, a lease the host cannot
+    // serve does not get to increase a disk's size.
     let asked: Vec<_> = leases
         .iter()
-        .filter(|r| r.state == "pending" && agentspace_hosts::lease_on_host(r, on.key))
+        .filter(|&r| {
+            r.state == "pending"
+                && r.driver.as_deref() == Some("ec2")
+                && agentspace_hosts::lease_on_host(r, on.key)
+                && (!plain_only || r.gpu.is_none())
+                && record.instance_type.as_deref().is_some_and(|t| {
+                    agentspace_driver_ec2::meets_lease_on(&on.key.platform, t, r.into())
+                })
+        })
         .flat_map(|r| &r.disks)
         .filter(|d| d.from.is_none())
         .map(|d| crate::disks::Asked {
@@ -1003,10 +1022,10 @@ fn restore_kept(ctx: &Context, env: Env<'_>, on: &lease_disks::On<'_>) -> Result
             gib: d.gib,
         })
         .collect();
-    on.restore_kept(&asked)
+    on.restore_kept(&asked, keep)
 }
 
-/// Places the leases that `place` places on the host `on`, and makes the disks they ask for (D217 K3): a
+/// Places the leases that the host `on` can take, and makes the disks they ask for (D217 K3): a
 /// call with no lease's disks ready, then, for as long as a lease this run has not tried waits for a disk,
 /// the making of those ([`lease_disks::Progress::make`]), with a call after each disk. **With no lease that waits for
 /// one it is the one call.** Neither the lease state lock nor `hosts.lock` is held as a disk is made.
@@ -1019,20 +1038,26 @@ fn place_with_disks(
     env: Env<'_>,
     on: &lease_disks::On<'_>,
     log: &Log,
-    place: Place,
+    plain_only: bool,
 ) -> Placement {
+    let place = if plain_only {
+        agentspace_driver_ec2::place_plain_after_end
+    } else {
+        on.tools.place
+    };
     // A new hold has the kept disks even when no lease names them. Never
     // let a plain lease through if the return or its verification failed.
-    if on.tools.restore
-        && let Err(f) = restore_kept(ctx, env, on)
-    {
-        log.failed("place", &f);
-        return Placement {
-            placed: Err(f),
-            faults: Vec::new(),
-            not_refused: false,
-        };
-    }
+    let mut disks = match restore_kept(ctx, env, on, plain_only) {
+        Ok(disks) => disks,
+        Err(f) => {
+            log.failed("place", &f);
+            return Placement {
+                placed: Err(f),
+                faults: Vec::new(),
+                not_refused: false,
+            };
+        }
+    };
     let place_now = |ready: &HashSet<String>| {
         let placed = driver_context(ctx, env).and_then(|d| {
             place(&d, on.key, ready, on.tools.end).map_err(|f| Failure {
@@ -1057,7 +1082,6 @@ fn place_with_disks(
         // What it comes to is in the last call's result.
         place: &|ready| place_now(ready).ok().map(|placed| placed.waiting),
     };
-    let mut disks = lease_disks::Progress::default();
     let placed = loop {
         let placed = place_now(disks.ready());
         match &placed {
@@ -1212,13 +1236,7 @@ fn refuse_gpu_held_for(ctx: &Context, env: Env<'_>, key: &HostKey, log: &Log) {
 /// be called here**: it judges by type, and so would place a GPU lease on a GPU that does not work. What
 /// comes of it changes nothing of the run, which its GPU's setup has failed.
 fn place_plain_for(ctx: &Context, env: Env<'_>, on: &lease_disks::On<'_>, log: &Log) {
-    place_with_disks(
-        ctx,
-        env,
-        on,
-        log,
-        agentspace_driver_ec2::place_plain_after_end,
-    );
+    place_with_disks(ctx, env, on, log, true);
 }
 
 /// Names the host in the EC2 console when the placing step made a lease `ready` (D210 Y4). A failure is
@@ -1639,7 +1657,7 @@ fn place_and_record_for(
     full: Option<&Fingerprint>,
 ) -> Option<SetupCause> {
     let key = on.key;
-    let placement = place_with_disks(ctx, env, on, log, on.tools.place);
+    let placement = place_with_disks(ctx, env, on, log, false);
     if let Err(f) = &placement.placed {
         on.say.warning(&format!(
             "agentspace: The pending leases of '{}' could not be placed: {}; the next run places them.",
@@ -1852,9 +1870,11 @@ pub(crate) fn run_keyed(
     // Each step's name in the log is its cause's word, but for the set-up's.
     let fail = |step: SetupCause, f: Failure| fail_step(&at, step.word(), step, f);
 
-    let hold = settle_previous_hold(ctx, env, &at, seams.clock)
+    let mut hold = settle_previous_hold(ctx, env, &at, seams.clock)
         .map_err(|f| fail(SetupCause::Deploy, f))?;
     if let Some(warning) = hold.warning {
+        // A held plan did not prove that each named disk exists (W5).
+        hold.keep.clear();
         log.line("disk", "warning", Some(&warning));
     }
 
@@ -1871,7 +1891,7 @@ pub(crate) fn run_keyed(
     };
     let tools = lease_disks::Tools {
         end: hold.end,
-        restore: hold.restore,
+        restore: hold.restore.then_some(&hold.keep),
         place: agentspace_driver_ec2::place_pending_after_end,
         remote,
         clock: seams.clock,
@@ -2148,7 +2168,7 @@ pub fn set_up_and_finish(
     set_host_up(ctx, &at, seams, platform, id, record.region(), sign)?;
     let tools = lease_disks::Tools {
         end: None,
-        restore: false,
+        restore: None,
         place: agentspace_driver_ec2::place_pending_after_end,
         remote,
         clock: seams.clock,

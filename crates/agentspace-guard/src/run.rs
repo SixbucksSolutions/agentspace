@@ -357,6 +357,11 @@ fn execute_with(
         .map_err(|why| run.ends("leases", leases_failure(&leases_path, &why)))?;
     let now = input.now;
 
+    let missed = |run: &Run<'_>, step: &str, failure: Failure| {
+        storage::missed(input, &hosts, &leases, &failure);
+        run.ends(step, failure)
+    };
+
     // Step 4: each host's instance ID, in the registry's order.
     // Each host is named by its host name in every message and log line: its project on
     // `linux/arm64`, and `<project>.<os>-<arch>` on any other platform (operator.md, guard).
@@ -373,7 +378,7 @@ fn execute_with(
             None if host.state == HostState::Ready => {
                 match instance_id_from_stack(aws, host.region(), &host.stack) {
                     Ok(id) => id,
-                    Err(f) if is_sign_in(&f) => return Err(run.sign_in("instance", f)),
+                    Err(f) if is_sign_in(&f) => return Err(missed(&run, "instance", f)),
                     Err(f) => {
                         run.host_failed(index, &names[index], "instance", &f.message);
                         continue;
@@ -414,8 +419,7 @@ fn execute_with(
         }
         let described = match describe_hosts(aws, region, &ids) {
             Ok(described) => described,
-            Err(f) if is_sign_in(&f) => return Err(run.sign_in("describe", f)),
-            Err(f) => return Err(run.ends("describe", f)),
+            Err(f) => return Err(missed(&run, "describe", f)),
         };
         by_region.push((at, described));
     }
@@ -580,7 +584,7 @@ fn execute_with(
                             None,
                         );
                     }
-                    Err(f) if is_sign_in(&f) => return Err(run.sign_in("stop", f)),
+                    Err(f) if is_sign_in(&f) => return Err(missed(&run, "stop", f)),
                     Err(f) => {
                         let message = format!("Could not stop {instance_id}: {}", bare(&f.message));
                         run.host_failed(index, host, "stop", &message);
@@ -625,7 +629,7 @@ fn execute_with(
                 let message = unsent_horizon(&instance_id, through_profile, &error);
                 run.host_failed(index, &names[index], "horizon", &message);
             }
-            Err(f) if is_sign_in(&f) => return Err(run.sign_in("horizon", f)),
+            Err(f) if is_sign_in(&f) => return Err(missed(&run, "horizon", f)),
             Err(f) => {
                 let message = format!(
                     "Could not send the lease horizon to {instance_id}: {}",
@@ -774,6 +778,7 @@ mod tests {
 #[cfg(test)]
 mod flow_tests {
     include!("named_host_run.rs");
+    include!("disk_end_run.rs");
 
     use super::*;
     use agentspace_operator_api::{AwsError, Call, CallerLine, Context, Mode};

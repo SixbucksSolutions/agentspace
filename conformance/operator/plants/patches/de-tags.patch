@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/disks_end/volumes.rs b/crates/agentspace-sync/src/disks_end/volumes.rs
+--- a/crates/agentspace-sync/src/disks_end/volumes.rs
++++ b/crates/agentspace-sync/src/disks_end/volumes.rs
+@@ -112,7 +112,5 @@
+         let key = tag["Key"].as_str().ok_or(TAGS)?;
+         let value = tag["Value"].as_str().ok_or(TAGS)?;
+-        if tags.insert(key, value).is_some() {
+-            return Err(TAGS);
+-        }
++        tags.entry(key).or_insert(value);
+     }
+     if tags.get("agentspace-project").copied() != Some(host.key.project.as_str())

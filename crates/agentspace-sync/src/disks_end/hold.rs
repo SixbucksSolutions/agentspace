@@ -69,11 +69,19 @@ fn cause(rows: &[Record], key: &HostKey, due: i64) -> End {
     }
 }
 
-fn read(host: &Host<'_>, caller: Caller) -> Result<Vec<Record>, Failure> {
+struct LockedRows {
+    rows: Vec<Record>,
+    _lock: Option<agentspace_state::LockGuard>,
+}
+
+fn read(host: &Host<'_>, caller: Caller) -> Result<LockedRows, Failure> {
     let state = host.state_dir;
     if caller == Caller::BeforeRun {
-        let _leases = crate::provision::take_lease_lock(state)?;
-        return crate::provision::read_before_run(host);
+        let lock = crate::provision::take_lease_lock(state)?;
+        return Ok(LockedRows {
+            rows: crate::provision::read_before_run(host)?,
+            _lock: Some(lock),
+        });
     }
     // A dry run MUST NOT create a lock. A pristine installation can
     // establish that nothing is due without ever asking AWS.
@@ -84,25 +92,32 @@ fn read(host: &Host<'_>, caller: Caller) -> Result<Vec<Record>, Failure> {
         if matches!(ends(&file.leases, host.key, host.now), Ends::Due { .. }) {
             return Err(held("the lease lock is missing."));
         }
-        return Ok(Vec::new());
+        return Ok(LockedRows {
+            rows: Vec::new(),
+            _lock: None,
+        });
     }
-    let _leases = agentspace_state::lock(state).map_err(|_| unreadable())?;
+    let lock = agentspace_state::lock(state).map_err(|_| unreadable())?;
     let bytes =
         agentspace_state::read_state(&state.join("leases.json")).map_err(|_| unreadable())?;
     agentspace_state::parse(&bytes)
-        .map(|f| f.leases)
+        .map(|f| LockedRows {
+            rows: f.leases,
+            _lock: Some(lock),
+        })
         .map_err(|_| unreadable())
 }
 
 /// The caller MUST hold provision.lock throughout. The returned end
 /// identifies the gap this run has already settled at placement time.
 pub fn apply_hold(host: &Host<'_>, caller: Caller) -> Result<Outcome, Failure> {
-    let rows = read(host, caller)?;
+    let locked = read(host, caller)?;
+    let rows = &locked.rows;
     let run = caller == Caller::BeforeRun;
     let decision = if run {
-        ends_before_run(&rows, host.key, host.now)
+        ends_before_run(rows, host.key, host.now)
     } else {
-        ends(&rows, host.key, host.now)
+        ends(rows, host.key, host.now)
     };
     let mut result = Outcome {
         end: None,
@@ -117,6 +132,8 @@ pub fn apply_hold(host: &Host<'_>, caller: Caller) -> Result<Outcome, Failure> {
     let Ends::Due { end: due, keep } = decision else {
         return Ok(result);
     };
+    let reason = cause(rows, host.key, due);
+    drop(locked);
     result.end = Some(due);
     result.keep = keep;
     // W4. A create stamped in the second of the end joins the hold.
@@ -135,7 +152,7 @@ pub fn apply_hold(host: &Host<'_>, caller: Caller) -> Result<Outcome, Failure> {
         Caller::DryRun => Mode::DryRun,
         Caller::AfterStop | Caller::Guard | Caller::Command => Mode::Real,
     };
-    result.report = end(host, cause(&rows, host.key, due), &result.keep, mode)?;
+    result.report = end(host, reason, &result.keep, mode)?;
     if result.report["state"] == "held" {
         let why = result.report["why"]
             .as_str()

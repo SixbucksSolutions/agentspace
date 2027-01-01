@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 pub use date::ec2_time;
 pub use hold::{Caller, Outcome, after_stop, apply_hold, before_run, is_done};
 pub use return_disk::bring_back;
+pub(crate) use return_disk::bring_back_for_run;
 
 /// The host as recorded, the caller's two folders and the two independent clocks.
 pub struct Host<'a> {

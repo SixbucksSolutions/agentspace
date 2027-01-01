@@ -84,8 +84,9 @@ fn next_step(waiting: &[Request]) -> Option<Step> {
 pub(crate) struct Tools<'a> {
     /// Which hold the run settled before it started the machine.
     pub end: Option<i64>,
-    /// Whether a disk kept by an earlier hold may need to return.
-    pub restore: bool,
+    /// Names confirmed to have a disk or a snapshot. An empty set still
+    /// returns earlier snapshots. None skips the inventory on old terms.
+    pub restore: Option<&'a std::collections::BTreeSet<String>>,
     /// The driver's placement call, which returns each waiting lease with its disks.
     pub place: crate::provision::Place,
     pub remote: &'a dyn Remote,
@@ -145,13 +146,21 @@ impl On<'_> {
         }
     }
 
-    pub(crate) fn restore_kept(&self, asked: &[Asked<'_>]) -> Result<(), Failure> {
+    pub(crate) fn restore_kept(
+        &self,
+        asked: &[Asked<'_>],
+        keep: &std::collections::BTreeSet<String>,
+    ) -> Result<Progress, Failure> {
         let warned = std::cell::Cell::new(false);
         let alias = self.key.operator_alias();
         let disks = self.host_disks(&alias, &warned);
         let mut instance = disks.instance(self.id)?;
-        crate::disks_end::bring_back(&disks, &mut instance, asked)?;
-        Ok(())
+        let mut progress = Progress::default();
+        crate::disks_end::bring_back_for_run(&disks, &mut instance, asked, keep, |disk| {
+            progress.returned.insert(disk.name.clone(), disk.clone());
+        })?;
+        progress.warned = warned.get();
+        Ok(progress)
     }
 }
 
@@ -184,6 +193,8 @@ pub(crate) struct Progress {
     /// MUST NOT make an empty disk in its place (D261 G9).
     restoring: HashSet<String>,
     restores: HashMap<String, Restore>,
+    /// A kept disk already mounted in this run, by name, volume and GiB.
+    returned: HashMap<String, Disk>,
     faults: Vec<DiskFault>,
     /// Whether a lease that had to be refused could not be.
     not_refused: bool,
@@ -380,12 +391,25 @@ impl Progress {
             for disk in &lease.disks {
                 let name = &disk.name;
                 let conflict = self.restoring.contains(name)
-                    || (disk.from.is_some() && self.granted.contains(name));
-                if disk.from.is_some() {
+                    || (disk.from.is_some()
+                        && (self.granted.contains(name) || self.returned.contains_key(name)));
+                if disk.from.is_some() && !self.returned.contains_key(name) {
                     self.restoring.insert(name.clone());
                 }
                 let result = if conflict {
                     Err("Another request already needs the disk at this name.".to_string())
+                } else if let Some(mounted) = self.returned.get(name) {
+                    let mut found = there.iter().filter(|d| d.name == *name);
+                    if let Some(d) = found.next()
+                        && found.next().is_none()
+                        && d.id == mounted.id
+                        && d.verified_tags
+                        && d.gib >= mounted.gib
+                        && d.attachment == mounted.attachment
+                    {
+                        continue;
+                    }
+                    Err("The kept disk is no longer visible on this host.".to_string())
                 } else if let Some(snapshot) = &disk.from {
                     disks
                         .restore(there, &lease.lease_id, disk, snapshot)
@@ -466,7 +490,13 @@ impl Progress {
         gib: i32,
     ) -> Result<(), DiskWhy> {
         (told.note)("begun", name, None);
-        match disks.make_lease_disk(instance, &Asked { name, gib }, self.restores.get(name)) {
+        let asked = Asked { name, gib };
+        let result = match self.returned.get(name) {
+            Some(disk) if disk.gib >= i64::from(gib) => Ok(()),
+            Some(disk) => disks.make_or_raise_existing(instance, &asked, &disk.id),
+            None => disks.make_lease_disk(instance, &asked, self.restores.get(name)),
+        };
+        match result {
             Ok(()) => {
                 (told.note)("done", name, None);
                 Ok(())

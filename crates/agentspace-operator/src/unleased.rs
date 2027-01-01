@@ -208,7 +208,7 @@ fn down_unleased(parts: &Parts, key: &HostKey, asker: Asker) -> Result<End, Fail
         }
     };
     let home = &parts.ctx.home;
-    let host = resolve(&read_registry(home)?, key)?;
+    resolve(&read_registry(home)?, key)?;
     // Step 1: the host's `provision.lock`, held until the stop is answered.
     let run_lock = match take_run_lock(parts, key) {
         Ok(Some(lock)) => lock,
@@ -228,6 +228,9 @@ fn down_unleased(parts: &Parts, key: &HostKey, asker: Asker) -> Result<End, Fail
             )));
         }
     };
+
+    // A retire and replacement could have changed the host while we waited.
+    let host = resolve(&read_registry(home)?, key)?;
 
     // Step 2: a lockless check that the lease state file exists, so that a missing one leaves no
     // `leases.lock` and no state folder behind (as `retire`'s step 4).
@@ -278,7 +281,7 @@ fn down_unleased(parts: &Parts, key: &HostKey, asker: Asker) -> Result<End, Fail
     );
     let first = matches!(asker, Asker::RunsEnd { .. }).then_some(why.as_str());
     let aws = StackReadOnce::new(parts.aws);
-    let parts = &Parts {
+    let stopping = &Parts {
         aws: &aws,
         ..*parts
     };
@@ -287,14 +290,14 @@ fn down_unleased(parts: &Parts, key: &HostKey, asker: Asker) -> Result<End, Fail
         == (Asker::RunsEnd {
             asks_the_stack: true,
         })
-        && let Some(status) = change_under_way(parts.aws, &host.region, &host.stack)?
+        && let Some(status) = change_under_way(stopping.aws, &host.region, &host.stack)?
     {
         let host = key.host_name();
         return Ok(End::NotMade(format!(
             "the stack of '{host}' is changing ({status})"
         )));
     }
-    stop_saying_first(parts, &host, first)?;
+    stop_saying_first(stopping, &host, first)?;
 
     // D265 H13. Recheck the leases under their lock, since one can
     // arrive during the stop. A held disk does not undo an accepted stop.

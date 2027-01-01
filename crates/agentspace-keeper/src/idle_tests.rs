@@ -247,7 +247,7 @@ impl Script {
     fn released(&self) -> Vec<String> {
         self.of("release")
             .iter()
-            .map(|c| c.own().last().cloned().unwrap_or_default())
+            .map(|c| c.own().get(2).cloned().unwrap_or_default())
             .collect()
     }
 }

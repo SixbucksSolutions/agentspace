@@ -111,7 +111,7 @@ in [decisions.md](decisions.md), cited as `D<n>`.
   - **The one exception is the idle backstop, from #0297 (D130, which changes D56's wording for
     it alone).** For the backstop's check, and for nothing else, a keeper starts the operator, the
     lease CLI and ssh, waits for each, and reads its answer: `status -All`, `status -Host
-    <host name> -Quiet`, the read of a running host's proof and `lease release <id>`, and from
+    <host name> -Quiet`, the read of a running host's proof and `lease release <id> --silent-hour`, and from
     #0432 no `down` (D156 T10; [The idle backstop](#the-idle-backstop)). **It still makes no AWS call and opens
     no connection of its own**: every AWS call and every connection is one of those programs'.
     They run one at a time, each bounded and killed with its tree at its bound, on the check's own
@@ -2389,12 +2389,15 @@ writer's pins of D130 that still hold, as "D130, pin Pn".
   [A host's proof of life](#a-hosts-proof-of-life)): the newest line of any session on the host,
   Claude Code's or Codex's (D197 L1), the host's proof file or Codex's thread history, whichever is
   newer (D197 L2), and the recorded proof of its live leases.
-- **A stale host's live leases are released, each with `lease release <id>`, and nothing else is
+- **A stale host's live leases are released, each with `lease release <id> --silent-hour`, and nothing else is
   done** (D156 T10, S6): no host is stopped by the check. The lease CLI's last release stops the
   host by D153 F3, from E1.05-T02-S01's install (#0430, 2026-12-12), and the guard still stops a
   host no live lease explains, within 25 minutes of its last lease's end (D56). **A resident lease is a
   lease like any other** (D153 F10): it is released when its host is stale, and kept when its host
   is alive.
+- **A release for silence ends the lease and preserves its disk hold until expiry** (D265 H14).
+  On the new terms a project MAY release it explicitly before then to end its part of the hold
+  and name the disks to keep. The keeper itself names none.
 - **A `pending` lease is judged by its own hour as well** (D252 A2, #0680): one that nobody has touched
   for an hour is released whatever its host is or does, and whether or not a session is at work there.
   Until #0680 a host's proof kept its `pending` leases too, and one whose host was not in
@@ -2648,7 +2651,7 @@ second when step 1 begins**, and every host is judged against it, as a pass uses
    recorded proof, its `touched_at` or its `created_at` where it has none, is an hour old or more at
    `now`, whatever its host is or does. One a second younger is kept.
    - **They go host by host**, in the file's order of each host's first such lease, and within a host in
-     the file's order, each by `"<cli>" lease release <id>`. An exit of 0 or 3 counts as released, as
+     the file's order, each by `"<cli>" lease release <id> --silent-hour`. An exit of 0 or 3 counts as released, as
      in step 8.
    - **The lease state file is read again just before each release**, and a lease that is no longer
      `pending`, or was touched, is left. A file that cannot be read or is not valid at that point: one
@@ -2715,7 +2718,7 @@ second when step 1 begins**, and every host is judged against it, as a pass uses
    made between this re-read and that lease's `lease release` is not seen, and the lease is released
    all the same.
 8. **Then release each lease of the host still live, in the file's order**, one at a time, with
-   `"<cli>" lease release <id>`. An exit of 0, or of 3 (`not_found`: the lease is gone,
+   `"<cli>" lease release <id> --silent-hour`. An exit of 0, or of 3 (`not_found`: the lease is gone,
    [lease-api.md, Exit codes and errors](lease-api.md#exit-codes-and-errors)), counts as released.
    **Any other exit, a release that cannot be found or started, or one that passes its bound**:
    one `idle failed step=release host=<host name>` line, **that host's later leases are not
@@ -2758,7 +2761,7 @@ P2 and P7; D156 T10, T11; D171 G5):
 | 1 | `"<op>" status -All` | Its exit, and its stderr, where the operator writes its report, each failed host's text and its sign-in message; stdout discarded. The report is judged at exits 0 and 1 ([A check](#a-check), step 4) | 120 seconds |
 | 2 | `"<op>" status -Host <target> [-Platform <os/arch>] -Quiet` as in [A running host's read](#a-running-hosts-read) | Its exit only | 60 seconds |
 | 3 | `"<ssh>" -o BatchMode=yes -o ClearAllForwardings=yes -o ConnectTimeout=30 -o SetEnv=AGENTSPACE_NO_PROOF=1 agentspace-host.<host name> "<remote>"`, the remote by the host's platform ([A running host's read](#a-running-hosts-read)) | Its stdout and exit; stderr discarded | 90 seconds |
-| 4 | `"<cli>" lease release <id>` | Its exit only; stdout, the lease's document, is discarded and never logged | 120 seconds |
+| 4 | `"<cli>" lease release <id> --silent-hour` | Its exit only; stdout, the lease's document, is discarded and never logged | 120 seconds |
 
 **A look at the waiting leases starts two kinds, from #0680** (D252 A1, A19;
 [Waiting leases](#waiting-leases)), one at a time on its own thread, so beside a check's. Every rule
@@ -3294,7 +3297,23 @@ follower reads the file.
 `<time> limit project=<name> request=<sequence> <member> asked=<value> limit=<value>`.
 It appears once per distinct excess until the limits change, without `begun` or `over`.
 
-**The two lines for an ongoing condition**, each ending in one LF, are pinned byte for byte.
+**The guard writes two disk notices** (D265 H17). Each names the end in UTC to the second.
+The guard reads back open notices under `guard.lock` on each pass. A moved end closes the old
+notice first. The watcher shows both words and both events.
+
+```
+<time> <word> begun end=<end> project=<project> host=<host name> reason=<reason>
+<time> <word> over end=<end> project=<project> host=<host name> reason=<reason>
+```
+
+- **`ending`** begins within two hours of a known end on a host with data volumes. Its reason
+  lists the disks and marks those kept. The guard looks for volumes once per region across the
+  hosts that need a warning. That inventory MUST NOT authorize a deletion.
+- **`disks`** begins when an end is still unfinished after 15 minutes. Its reason says why.
+  It closes when the end is done or no longer due. Each attempt checks the host and its disks
+  again under the host's provisioning lock.
+
+**The keeper's two lines for an ongoing condition** each end in one LF.
 
 ```
 <time> <word> begun lease=<id> project=<project> host=<host name> reason=<reason>

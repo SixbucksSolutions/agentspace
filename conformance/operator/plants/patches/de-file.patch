@@ -1,0 +1,8 @@
+--- a/crates/agentspace-sync/src/disks_end/hold.rs
++++ b/crates/agentspace-sync/src/disks_end/hold.rs
+@@ -106,4 +106,4 @@
+             _lock: Some(lock),
+         })
+-        .map_err(|_| unreadable())
++        .or_else(|_| Ok(LockedRows { rows: Vec::new(), _lock: None }))
+ }
