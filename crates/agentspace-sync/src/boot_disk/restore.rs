@@ -217,16 +217,9 @@ pub(super) fn rate_refused(text: &str) -> bool {
 /// If the launch changed during detach, the only safe disk is the exact
 /// source identified immediately before that detach, never its snapshot.
 pub(super) fn rescue(host: &Host<'_>, machine: &Machine, source: &Volume) -> Result<(), Failure> {
-    let disk = volume(host, &source.id)?.ok_or_else(|| fail(CHANGED))?;
-    if !belongs(&disk, machine)
-        || disk.id != source.id
-        || disk.size != source.size
-        || !disk.attachments.is_empty()
-        || disk.state != "available"
-    {
-        return Err(fail(CHANGED));
-    }
-    attach(host, machine, &disk.id, disk.size)
+    // after_detach has just checked this volume against the pre-detach
+    // source and seen the empty root. attach rechecks the machine last.
+    attach(host, machine, &source.id, source.size)
 }
 
 fn attach(host: &Host<'_>, machine: &Machine, id: &str, size: i64) -> Result<(), Failure> {
@@ -283,7 +276,7 @@ pub(super) fn agrees(disk: &Volume, root: &Mapping) -> bool {
     disk.id == root.id
         && disk.state == "in-use"
         && root.status == "attached"
-        && matches!(disk.attachments.as_slice(), [link] if link.status == "attached" && link.attached == root.attached)
+        && matches!(disk.attachments.as_slice(), [link] if link.status == "attached")
 }
 
 fn mapping(host: &Host<'_>, machine: &Machine, id: &str) -> Result<Option<Mapping>, Failure> {

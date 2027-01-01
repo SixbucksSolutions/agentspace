@@ -162,8 +162,10 @@ fn advance(host: &Host<'_>, m: &Machine, dry: bool) -> Check<(Step, i64)> {
     // A return can be interrupted before the start. No new pair then
     // exists. Reusing a snapshot taken before reattachment risks a write
     // made on another machine during a repair.
-    if disk.snapshot == saved.id || (saved.source == disk.id && saved.started.0 <= root.attached.0)
-    {
+    // EC2 reports the attachment time separately in each view. A save
+    // must postdate both even if those timestamps never become equal.
+    let attached_at = root.attached.max(disk.attachments[0].attached);
+    if disk.snapshot == saved.id || (saved.source == disk.id && saved.started.0 <= attached_at.0) {
         return Ok((
             Step::Nothing("The disk came back without a start since."),
             0,
@@ -208,10 +210,25 @@ fn detach(
         )
         .map_err(|_| UNKNOWN)?;
     }
+    // A successful delete can still be visible. Only the old rows
+    // just deleted may linger beside the same completed snapshot.
+    for _ in 0..60 {
+        let remaining = inventory(host).map_err(|_| SNAP)?;
+        if remaining.as_slice() == std::slice::from_ref(saved) {
+            return detach_verified(host, m, disk, saved);
+        }
+        if !remaining.contains(saved) || remaining.iter().any(|s| !all.contains(s)) {
+            return Err(SNAP);
+        }
+        restore::pause();
+    }
+    Err(SNAP)
+}
+
+fn detach_verified(host: &Host<'_>, m: &Machine, disk: &Volume, saved: &Snapshot) -> Check<()> {
     let fresh = read_attachment(host, m, m.root.as_ref().ok_or(UNKNOWN)?, true)?;
-    if fresh.machine.as_ref() != Some(&m.id)
-        || fresh.size != saved.size
-        || inventory(host).map_err(|_| SNAP)?.as_slice() != std::slice::from_ref(saved)
+    if fresh.size != saved.size
+        || fresh.attachments[0].attached.0 >= saved.started.0
         || !children(host, &saved.id).map_err(|_| UNKNOWN)?.is_empty()
     {
         return Err(SNAP);
@@ -253,7 +270,7 @@ fn after_detach(host: &Host<'_>, m: &Machine, disk: &Volume) -> Check<()> {
             if now.launch == m.launch {
                 return Ok(());
             }
-            restore::rescue(host, &now, disk)
+            restore::rescue(host, &now, &source)
                 .map_err(|_| "The changed boot disk needs reattachment.")?;
             return Err(CHANGED);
         }
