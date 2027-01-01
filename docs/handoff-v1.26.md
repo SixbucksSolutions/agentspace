@@ -67,7 +67,7 @@ RFC 2119 keywords; the capitals are load-bearing. Written at 7:53am on 2027-01-0
 
 ## What this morning taught
 
-- **Snapshots of real disks went faster than the trial's:** 4 and 5 minutes for 64 GiB disks with 6 to 8 GiB in them, and 12 for 12 GiB. Three took more than 20. AWS gives no promise.
+- **Snapshots of real disks went faster than the trial's:** 4 and 5 minutes for 64 GiB disks with 6 to 8 GiB in them, and 12 for 12 GiB. Two took more than 20. AWS gives no promise.
 - **A Windows GPU host took 7 minutes to read `stopped`** (7:18am to 7:25am). Nothing can be put away before that.
 - **The dry run prints nothing of a host that is still stopping** (#0752). It cost a round of worry.
 - **A keeper that gets an order with no undo from another session asks Terry itself.** So give him one paste for the session that does it, and do not ask him the same thing in two places.
