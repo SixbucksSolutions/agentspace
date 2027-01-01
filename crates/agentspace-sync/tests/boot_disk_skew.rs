@@ -62,7 +62,7 @@ fn a_clock_an_hour_ahead_holds_the_disks() {
     assert!(seen.get() && why.contains("clock"));
     serde_json::to_writer(
         File::create_new(evidence).expect("Cannot create evidence"),
-        &json!({"tree":tree,"passed":true}),
+        &json!({"check":"boot_disk_skew","tree":tree,"passed":true}),
     )
     .unwrap();
 }
